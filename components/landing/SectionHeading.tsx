@@ -1,10 +1,9 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { revealOnScroll } from "@/lib/motion";
 import { cn } from "@/components/ui/cn";
 
 interface SectionHeadingProps {
+  /** Retained optional for caller compatibility; craft discipline lets the heading speak directly without decorative eyebrows. */
   eyebrow?: string;
   title: string;
   description?: string;
@@ -12,18 +11,31 @@ interface SectionHeadingProps {
   className?: string;
 }
 
-/** Consistent eyebrow / title / lede stack used at the top of every landing section. */
-export function SectionHeading({ eyebrow, title, description, align = "center", className }: SectionHeadingProps) {
+/** Authoritative display heading block aligned with DESIGN.md Swiss-industrial hierarchy. */
+export function SectionHeading({ title, description, align = "center", className }: SectionHeadingProps) {
   return (
-    <motion.div
-      {...revealOnScroll}
-      className={cn("max-w-2xl", align === "center" ? "mx-auto text-center" : "text-left", className)}
-    >
-      {eyebrow && (
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">{eyebrow}</p>
+    <div
+      className={cn(
+        "max-w-2xl",
+        align === "center" ? "mx-auto text-center" : "text-left",
+        className,
       )}
-      <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">{title}</h2>
-      {description && <p className="mt-4 text-base leading-relaxed text-fg-muted sm:text-lg">{description}</p>}
-    </motion.div>
+    >
+      <div
+        aria-hidden="true"
+        className={cn(
+          "mb-4 h-0.5 w-10 bg-primary",
+          align === "center" ? "mx-auto" : "",
+        )}
+      />
+      <h2 className="font-display text-3xl font-bold leading-[1.06] tracking-[-0.03em] text-fg sm:text-4xl">
+        {title}
+      </h2>
+      {description && (
+        <p className="mt-4 max-w-[65ch] text-base leading-relaxed text-fg-muted sm:text-lg">
+          {description}
+        </p>
+      )}
+    </div>
   );
 }

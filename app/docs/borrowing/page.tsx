@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { AlertTriangle } from "lucide-react";
 import { TermTooltip } from "@/components/ui/TermTooltip";
 import {
   borrowingSteps,
@@ -49,7 +50,7 @@ export default function BorrowingGuidePage() {
           {/* Risk callout, deliberately above the fold. */}
           <aside className="docs-callout docs-callout--warning" role="note">
             <p className="docs-callout__title">
-              <span aria-hidden="true">⚠️</span> Read this before you borrow
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" /> Read this before you borrow
             </p>
             <p>
               Borrowing against collateral means you can lose that collateral. If the

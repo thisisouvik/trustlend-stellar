@@ -1,12 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, ShieldCheck, Sparkles, TrendingUp, Wallet } from "lucide-react";
+import { ArrowRight, Check, ShieldCheck, TrendingUp, Wallet } from "lucide-react";
 import type { HeroContent } from "@/types/landing";
 import { buttonClasses } from "@/components/ui/button";
 import { CountUp } from "@/components/ui/stat-card";
-import { cn } from "@/components/ui/cn";
 import { EASE_OUT } from "@/lib/motion";
 
 interface HeroSectionProps {
@@ -14,58 +14,48 @@ interface HeroSectionProps {
   isAuthenticated?: boolean;
 }
 
-const enter = (delay: number) => ({
-  initial: { opacity: 0, y: 18 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.55, delay, ease: EASE_OUT },
-});
-
 export function HeroSection({ content, isAuthenticated = false }: HeroSectionProps) {
   const reduce = useReducedMotion();
 
   return (
-    <section id="home" className="section-anchor relative overflow-hidden">
-      {/* Background: soft brand glow + grid */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <div className="absolute left-1/2 top-[-20%] h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-primary/15 blur-3xl dark:bg-primary/20" />
-        <div className="absolute right-[-10%] top-[30%] h-[360px] w-[360px] rounded-full bg-accent/15 blur-3xl" />
-        <div
-          className="absolute inset-0 opacity-[0.35] dark:opacity-[0.18]"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px)",
-            backgroundSize: "48px 48px",
-            maskImage: "radial-gradient(ellipse at center, black 30%, transparent 75%)",
-            WebkitMaskImage: "radial-gradient(ellipse at center, black 30%, transparent 75%)",
-          }}
-        />
-      </div>
+    <section id="home" className="section-anchor relative border-b border-border bg-bg">
+      {/* Crisp structural architectural grid without blur orbs */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.22]"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px)",
+          backgroundSize: "64px 64px",
+          maskImage: "linear-gradient(to bottom, black 55%, transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to bottom, black 55%, transparent 100%)",
+        }}
+      />
 
-      <div className="crypto-container relative grid items-center gap-12 py-16 md:py-24 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
-        <div className="max-w-2xl">
-          <motion.p
-            {...enter(0.05)}
-            className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-semibold text-fg-muted shadow-sm"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            {content.eyebrow}
-          </motion.p>
-
-          <motion.h1
-            {...enter(0.15)}
-            className="mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-fg sm:text-5xl lg:text-6xl"
-          >
-            <span className="block">{content.titleMain}</span>
-            <span className="block bg-[image:var(--gradient-brand)] bg-clip-text text-transparent">
-              {content.titleAccent}
+      <div className="crypto-container relative grid items-center gap-12 py-14 md:py-20 lg:grid-cols-[1.08fr_0.92fr] lg:gap-14">
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: EASE_OUT }}
+          className="max-w-2xl"
+        >
+          <div className="mb-5 flex items-center gap-3">
+            <span className="h-0.5 w-8 bg-primary" aria-hidden="true" />
+            <span className="font-mono text-xs font-medium text-fg-muted">
+              Soroban Protocol · Non-Custodial Credit
             </span>
-          </motion.h1>
+          </div>
 
-          <motion.p {...enter(0.25)} className="mt-6 max-w-xl text-base leading-relaxed text-fg-muted sm:text-lg">
+          <h1 className="font-display text-4xl font-bold leading-[1.02] tracking-[-0.035em] text-fg sm:text-5xl lg:text-[3.75rem]">
+            {content.titleMain}{" "}
+            <span className="text-primary">{content.titleAccent}</span>
+          </h1>
+
+          <p className="mt-6 max-w-[60ch] text-base leading-relaxed text-fg-muted sm:text-lg">
             {content.description}
-          </motion.p>
+          </p>
 
-          <motion.div {...enter(0.35)} className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link href={isAuthenticated ? "/dashboard" : "/auth"} className={buttonClasses({ size: "lg" })}>
               {isAuthenticated ? "Open dashboard" : "Get started"}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -73,101 +63,105 @@ export function HeroSection({ content, isAuthenticated = false }: HeroSectionPro
             <a href="#how-it-works" className={buttonClasses({ size: "lg", variant: "outline" })}>
               See how it works
             </a>
-          </motion.div>
+          </div>
 
-          <motion.ul {...enter(0.45)} className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg-muted" aria-label="TrustLend highlights">
+          <dl className="mt-10 grid grid-cols-1 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3">
             {[
-              { icon: Wallet, label: "Wallet sign-in, no passwords" },
-              { icon: ShieldCheck, label: "Non-custodial on Stellar" },
-              { icon: TrendingUp, label: "Score grows with every repayment" },
-            ].map(({ icon: Icon, label }) => (
-              <li key={label} className="flex items-center gap-2">
-                <Icon className="h-4 w-4 text-accent" aria-hidden="true" />
-                {label}
-              </li>
+              { icon: Wallet, title: "Wallet sign-in", detail: "SEP-0010 challenge, zero passwords" },
+              { icon: ShieldCheck, title: "Verified contracts", detail: "Atomic escrow and vault custody" },
+              { icon: TrendingUp, title: "Behavior score", detail: "Limits scale on every repayment" },
+            ].map(({ icon: Icon, title, detail }) => (
+              <div key={title} className="bg-surface px-4 py-3.5">
+                <dt className="flex items-center gap-2 font-display text-xs font-semibold text-fg">
+                  <Icon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  {title}
+                </dt>
+                <dd className="mt-1 text-xs leading-snug text-fg-muted">{detail}</dd>
+              </div>
             ))}
-          </motion.ul>
-        </div>
+          </dl>
+        </motion.div>
 
-        <HeroVisual animate={!reduce} />
+        <HeroLedgerShowcase reduceMotion={Boolean(reduce)} />
       </div>
     </section>
   );
 }
 
-/** A mock "trust profile" card: the product's core object, rendered as UI rather than a stock illustration. */
-function HeroVisual({ animate }: { animate: boolean }) {
-  const bars = [42, 58, 51, 66, 74, 71, 83, 90];
+/** Architectural Vault Hardware Showcase paired with live tabular reputation ledger telemetry. */
+function HeroLedgerShowcase({ reduceMotion }: { reduceMotion: boolean }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 24, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.7, delay: 0.3, ease: EASE_OUT }}
-      className="relative mx-auto w-full max-w-md"
-      aria-hidden="true"
+      initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.55, delay: 0.12, ease: EASE_OUT }}
+      className="relative mx-auto w-full max-w-lg"
     >
-      <motion.div
-        animate={animate ? { y: [0, -8, 0] } : undefined}
-        transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-        className="rounded-xl border border-border bg-surface p-6 shadow-glow"
-      >
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-fg-subtle">Trust score</p>
-            <p className="mt-1 font-display text-5xl font-extrabold tracking-tight text-fg">
-              <CountUp value="742" duration={1.6} />
-            </p>
+      <div className="overflow-hidden rounded-lg border border-border-strong bg-surface shadow-lg">
+        {/* Top instrument bezel bar */}
+        <div className="flex items-center justify-between border-b border-border bg-surface-2 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+            <span className="font-mono text-xs font-medium text-fg">
+              LendingVault.sol/soroban
+            </span>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-xs font-semibold text-success-soft-fg">
-            <TrendingUp className="h-3.5 w-3.5" /> Gold tier
+          <span className="rounded-sm bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-accent-soft-fg">
+            SETTLEMENT ACTIVE
           </span>
         </div>
 
-        <div className="mt-6 flex h-24 items-end gap-1.5">
-          {bars.map((h, i) => (
-            <motion.span
-              key={i}
-              initial={animate ? { scaleY: 0 } : false}
-              animate={{ scaleY: 1 }}
-              transition={{ duration: 0.6, delay: 0.5 + i * 0.07, ease: EASE_OUT }}
-              style={{ height: `${h}%`, transformOrigin: "bottom" }}
-              className={cn("flex-1 rounded-t-md", i === bars.length - 1 ? "bg-primary" : "bg-primary/25")}
-            />
-          ))}
+        {/* Bespoke generated obsidian & burnished gold vault monolith artwork */}
+        <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-[#090B10]">
+          <Image
+            src="/assets/hero-vault-monolith.jpg"
+            alt="Obsidian cryptographic collateral vault and amber credit core"
+            fill
+            priority
+            sizes="(max-width: 1024px) 100vw, 480px"
+            className="object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#090B10] via-[#090B10]/60 to-transparent"
+          />
+          <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between text-[#F4F6FA]">
+            <div>
+              <p className="font-mono text-[11px] text-[#A3AEC2]">On-chain reputation score</p>
+              <p className="font-display text-4xl font-bold leading-none tracking-tight text-white">
+                <CountUp value="742" duration={1.1} />
+                <span className="ml-2 font-mono text-xs font-medium text-[#F59E0B]">/ 850 MAX</span>
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-sm border border-[#10B981]/40 bg-[#0B2920]/90 px-2.5 py-1 font-mono text-xs font-semibold text-[#6EE7B7]">
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              Gold tier
+            </span>
+          </div>
         </div>
 
-        <dl className="mt-6 grid grid-cols-3 gap-3 border-t border-border pt-5">
+        {/* Tabular telemetry row */}
+        <dl className="grid grid-cols-3 gap-px bg-border">
           {[
-            ["Credit limit", "7,420 XLM"],
-            ["APR", "10.0%"],
-            ["On-time", "100%"],
-          ].map(([k, v]) => (
-            <div key={k}>
-              <dt className="text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{k}</dt>
-              <dd className="mt-1 font-display text-sm font-bold text-fg">{v}</dd>
+            { label: "Credit line", value: "7,420 XLM" },
+            { label: "Annual rate", value: "10.00%" },
+            { label: "Repayment", value: "100.0%" },
+          ].map((stat) => (
+            <div key={stat.label} className="bg-surface px-4 py-3.5">
+              <dt className="text-[11px] font-medium text-fg-subtle">{stat.label}</dt>
+              <dd className="mt-1 font-mono text-sm font-semibold text-fg [font-variant-numeric:tabular-nums_slashed-zero]">
+                {stat.value}
+              </dd>
             </div>
           ))}
         </dl>
-      </motion.div>
 
-      <motion.div
-        initial={{ opacity: 0, x: 24 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.6, delay: 0.9, ease: EASE_OUT }}
-        className="absolute -left-8 top-[58%] hidden rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-card sm:block"
-      >
-        <p className="font-semibold text-fg">Repayment received</p>
-        <p className="text-fg-muted">+5 trust points · 120 XLM</p>
-      </motion.div>
-      <motion.div
-        initial={{ opacity: 0, x: -24 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.6, delay: 1.1, ease: EASE_OUT }}
-        className="absolute -right-8 top-12 hidden rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-card sm:block"
-      >
-        <p className="font-semibold text-fg">Loan funded on-chain</p>
-        <p className="font-mono text-[11px] text-fg-muted">tx 3f9c…a71e · Stellar testnet</p>
-      </motion.div>
+        {/* Bottom verification record */}
+        <div className="flex items-center justify-between border-t border-border bg-bg-subtle px-4 py-2.5 text-xs text-fg-muted">
+          <span className="font-mono">tx 3f9c...a71e</span>
+          <span>120 XLM settled in 4.2s</span>
+        </div>
+      </div>
     </motion.div>
   );
 }

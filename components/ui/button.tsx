@@ -26,21 +26,21 @@ export function buttonClasses({
 }): string {
   const v = variant === "default" ? "primary" : variant;
   return cn(
-    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold",
-    "transition-[background-color,color,box-shadow,transform] duration-150 ease-out",
+    "inline-flex cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-display font-semibold tracking-[-0.01em]",
+    "transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
-    "disabled:pointer-events-none disabled:opacity-55 active:translate-y-px",
+    "disabled:pointer-events-none disabled:opacity-50 active:translate-y-px",
     {
-      primary: "bg-primary text-primary-fg shadow-sm hover:bg-primary-hover",
-      secondary: "bg-primary-soft text-primary-soft-fg hover:bg-primary-soft/80",
-      outline: "border border-border-strong bg-surface text-fg hover:bg-surface-hover",
+      primary: "border border-primary bg-primary text-primary-fg shadow-sm hover:bg-primary-hover hover:border-primary-hover",
+      secondary: "border border-primary/25 bg-primary-soft text-primary-soft-fg hover:bg-primary-soft/80",
+      outline: "border border-border-strong bg-surface text-fg hover:border-fg/40 hover:bg-surface-hover",
       ghost: "text-fg-muted hover:bg-surface-2 hover:text-fg",
-      danger: "bg-danger text-white hover:brightness-95",
+      danger: "border border-danger bg-danger text-white hover:brightness-95",
     }[v],
     {
-      sm: "h-8 px-3 text-xs",
+      sm: "h-8 px-3.5 text-xs",
       md: "h-10 px-4 text-sm",
-      lg: "h-12 px-6 text-base",
+      lg: "h-11 px-6 text-sm",
       icon: "h-10 w-10 p-0",
     }[size],
     className,

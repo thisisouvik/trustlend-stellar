@@ -1,9 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { ExternalLink, FileCheck2, Link2, ShieldCheck, Unlock } from "lucide-react";
 import type { TrustBadge } from "@/types/landing";
-import { revealOnScroll, stagger, staggerItem } from "@/lib/motion";
 import { SectionHeading } from "./SectionHeading";
 
 interface TrustBadgesSectionProps {
@@ -21,49 +19,41 @@ export function TrustBadgesSection({ badges }: TrustBadgesSectionProps) {
   if (badges.length === 0) return null;
 
   return (
-    <section id="security" className="section-anchor bg-bg-subtle/60">
-      <div className="crypto-container py-20 md:py-24">
+    <section id="security" className="section-anchor border-b border-border bg-bg">
+      <div className="crypto-container py-16 md:py-24">
         <SectionHeading
-          eyebrow="Security"
           title="Verifiable, not just promised"
-          description="Every claim below links to something you can open and check — a policy, a workflow run, or the contract itself."
+          description="Every operational claim links directly to inspectable source code, CI/CD security runs, or on-chain Stellar contracts."
         />
 
-        <motion.ul
-          variants={stagger}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, margin: "-60px" }}
-          className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-        >
+        <ul className="mt-12 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
           {badges.map((badge) => {
             const Icon = ICONS[badge.icon];
             return (
-              <motion.li key={badge.label} variants={staggerItem}>
+              <li key={badge.label} className="bg-surface">
                 <a
                   href={badge.href}
                   target={badge.external ? "_blank" : undefined}
                   rel={badge.external ? "noreferrer" : undefined}
-                  className="group flex h-full flex-col rounded-card border border-border bg-surface p-5 shadow-card transition-[transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="group flex h-full flex-col p-6 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
-                  <span className="grid h-10 w-10 place-items-center rounded-lg bg-accent-soft text-accent-soft-fg">
+                  <span className="grid h-10 w-10 place-items-center rounded-md border border-accent/30 bg-accent-soft text-accent-soft-fg">
                     <Icon className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  <span className="mt-4 flex items-center gap-1.5 font-display text-sm font-semibold text-fg">
+                  <span className="mt-5 flex items-center gap-1.5 font-display text-sm font-bold text-fg group-hover:text-primary">
                     {badge.label}
                     {badge.external && <ExternalLink className="h-3.5 w-3.5 text-fg-subtle" aria-hidden="true" />}
                   </span>
-                  <span className="mt-1.5 text-sm leading-relaxed text-fg-muted">{badge.detail}</span>
+                  <span className="mt-2 text-sm leading-relaxed text-fg-muted">{badge.detail}</span>
                 </a>
-              </motion.li>
+              </li>
             );
           })}
-        </motion.ul>
+        </ul>
 
-        <motion.p {...revealOnScroll} className="mt-8 text-center text-xs text-fg-subtle">
-          TrustLend runs on Stellar testnet today. Contracts are open source and under continuous automated audit;
-          no third-party certification is claimed.
-        </motion.p>
+        <p className="mt-6 text-center font-mono text-xs text-fg-subtle">
+          Operating on Stellar Testnet · Open-source smart contracts audited continuously via Clippy, Tarpaulin, Proptest & CodeQL.
+        </p>
       </div>
     </section>
   );

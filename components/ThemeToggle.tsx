@@ -37,7 +37,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     <div
       role="radiogroup"
       aria-label="Colour theme"
-      className={`inline-flex items-center gap-0.5 rounded-full border border-border bg-surface-2 p-0.5 ${className}`}
+      className={`inline-flex items-center gap-0.5 rounded-md border border-border bg-surface-2 p-0.5 ${className}`}
     >
       {OPTIONS.map(({ value, icon: Icon, label }) => {
         const active = mounted && current === value;
@@ -50,7 +50,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
             aria-label={label}
             title={label}
             onClick={() => setTheme(value)}
-            className={`relative grid h-7 w-7 place-items-center rounded-full text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            className={`relative grid h-7 w-7 cursor-pointer place-items-center rounded-sm text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               active ? "text-fg" : ""
             }`}
           >
@@ -58,7 +58,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
               <motion.span
                 layoutId={layoutId}
                 transition={springSnappy}
-                className="absolute inset-0 rounded-full bg-surface shadow-sm"
+                className="absolute inset-0 rounded-sm border border-border bg-surface shadow-sm"
                 aria-hidden="true"
               />
             )}

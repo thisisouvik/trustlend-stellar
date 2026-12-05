@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { ArrowRight, X } from "lucide-react";
 import { FocusTrap } from "@/components/ui/FocusTrap";
+import { cn } from "@/components/ui/cn";
 import {
   getWalletProviderLabel,
   isWalletConnectConfigured,
@@ -103,17 +105,7 @@ export function WalletSelectionModal({
     <div
       onClick={busy ? undefined : onClose}
       role="presentation"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 1000,
-        background: "color-mix(in srgb, var(--fg) 45%, transparent)",
-        backdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "1rem",
-      }}
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-overlay p-4 backdrop-blur-sm"
     >
       <FocusTrap active={true} initialFocusRef={firstOptionRef}>
         <div
@@ -122,27 +114,14 @@ export function WalletSelectionModal({
           aria-labelledby="wallet-modal-title"
           aria-describedby="wallet-modal-description"
           onClick={(event) => event.stopPropagation()}
-          style={{
-            width: "100%",
-            maxWidth: "32rem",
-            maxHeight: "90vh",
-            overflowY: "auto",
-            borderRadius: "1.25rem",
-            background: "var(--surface)",
-            boxShadow: "0 30px 80px color-mix(in srgb, var(--fg) 22%, transparent)",
-            border: "1px solid color-mix(in srgb, var(--primary) 12%, transparent)",
-            padding: "1.5rem",
-          }}
+          className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-border-strong bg-surface p-6 shadow-lg"
         >
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", marginBottom: "1rem" }}>
+          <div className="mb-5 flex items-start justify-between gap-4 border-b border-border pb-4">
             <div>
-              <p style={{ margin: 0, fontSize: "0.78rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--primary)" }}>
-                Wallet connection
-              </p>
-              <h3 id="wallet-modal-title" style={{ margin: "0.35rem 0 0", fontSize: "1.2rem", fontWeight: 800, color: "var(--fg)" }}>
+              <h3 id="wallet-modal-title" className="font-display text-lg font-bold tracking-tight text-fg">
                 {title}
               </h3>
-              <p id="wallet-modal-description" style={{ margin: "0.45rem 0 0", fontSize: "0.9rem", lineHeight: 1.5, color: "var(--fg-muted)" }}>
+              <p id="wallet-modal-description" className="mt-1 text-sm leading-relaxed text-fg-muted">
                 {description}
               </p>
             </div>
@@ -152,20 +131,13 @@ export function WalletSelectionModal({
               disabled={busy}
               aria-label="Close wallet selection dialog"
               ref={closeButtonRef}
-              style={{
-                border: "none",
-                background: "transparent",
-                color: "var(--fg-muted)",
-                fontSize: "1.25rem",
-                cursor: busy ? "not-allowed" : "pointer",
-                lineHeight: 1,
-              }}
+              className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-md border border-border bg-surface-2 text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
             >
-              ×
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div style={{ display: "grid", gap: "0.85rem" }} role="listbox" aria-label="Available Stellar wallets">
+          <div className="grid gap-2.5" role="listbox" aria-label="Available Stellar wallets">
             {WALLET_OPTIONS.map((option, index) => {
               const active = option.provider === selectedProvider;
               const unavailable = option.provider === "walletconnect" && !walletConnectReady;
@@ -179,47 +151,45 @@ export function WalletSelectionModal({
                   role="option"
                   aria-selected={active}
                   ref={index === 0 ? firstOptionRef : undefined}
-                  style={{
-                    textAlign: "left",
-                    width: "100%",
-                    borderRadius: "1rem",
-                    border: active ? "1px solid color-mix(in srgb, var(--primary) 50%, transparent)" : "1px solid color-mix(in srgb, var(--fg) 8%, transparent)",
-                    background: active ? "color-mix(in srgb, var(--primary) 6%, transparent)" : "var(--surface-2)",
-                    padding: "1rem",
-                    cursor: disabled ? "not-allowed" : "pointer",
-                    opacity: unavailable ? 0.55 : 1,
-                  }}
+                  className={cn(
+                    "group w-full cursor-pointer rounded-md border p-4 text-left transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "border-primary bg-primary-soft/60"
+                      : "border-border bg-surface-2 hover:border-border-strong hover:bg-surface-hover",
+                    disabled && "cursor-not-allowed opacity-55",
+                  )}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", alignItems: "center" }}>
+                  <div className="flex items-center justify-between gap-4">
                     <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
-                        <strong style={{ fontSize: "1rem", color: "var(--fg)" }}>{option.title}</strong>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="font-display text-sm font-bold text-fg">{option.title}</strong>
                         {option.badge ? (
-                          <span style={{ fontSize: "0.68rem", fontWeight: 700, color: "var(--accent-hover)", background: "color-mix(in srgb, var(--accent) 14%, transparent)", padding: "0.2rem 0.5rem", borderRadius: "9999px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                          <span className="rounded-sm border border-accent/30 bg-accent-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-soft-fg">
                             {option.badge}
                           </span>
                         ) : null}
                         {active ? (
-                          <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--primary)", background: "color-mix(in srgb, var(--primary) 12%, transparent)", padding: "0.2rem 0.5rem", borderRadius: "9999px" }}>
+                          <span className="rounded-sm border border-primary/35 bg-primary-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-primary-soft-fg">
                             Selected
                           </span>
                         ) : null}
                       </div>
-                      <p style={{ margin: "0.35rem 0 0", fontSize: "0.87rem", color: "var(--fg-muted)", lineHeight: 1.45 }}>
+                      <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
                         {unavailable
                           ? "Unavailable — this deployment has no WalletConnect project id configured."
                           : option.description}
                       </p>
                     </div>
-                    <span style={{ color: "var(--fg-subtle)", fontSize: "1rem", whiteSpace: "nowrap" }}>→</span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-fg-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
                   </div>
                 </button>
               );
             })}
           </div>
 
-          <p style={{ margin: "1rem 0 0", fontSize: "0.8rem", color: "var(--fg-muted)" }}>
-            Current default: <strong style={{ color: "var(--fg)" }}>{getWalletProviderLabel(selectedProvider)}</strong>
+          <p className="mt-4 border-t border-border pt-3 font-mono text-xs text-fg-muted">
+            Current default: <strong className="text-fg">{getWalletProviderLabel(selectedProvider)}</strong>
           </p>
         </div>
       </FocusTrap>

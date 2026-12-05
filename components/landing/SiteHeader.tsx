@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { Menu, X } from "lucide-react";
 import type { NavItem } from "@/types/landing";
+import { BrandMark } from "@/components/ui/BrandMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -32,21 +32,22 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
     : { href: "/auth", label: "Sign in with wallet" };
 
   return (
-    <motion.header
+    <header
       className={cn(
-        "sticky top-0 z-40 border-b transition-colors duration-300",
-        scrolled ? "border-border bg-bg/85 backdrop-blur-md" : "border-transparent bg-transparent",
+        "sticky top-0 z-40 border-b transition-colors duration-200",
+        scrolled ? "border-border bg-bg/95 backdrop-blur-md" : "border-border/50 bg-bg/80 backdrop-blur-sm",
       )}
-      initial={{ opacity: 0, y: -16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, ease: EASE_OUT }}
     >
       <div className="crypto-container flex h-16 items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-2.5" aria-label="TrustLend home">
-          <Image src="/logo.png" alt="" width={36} height={36} priority className="h-9 w-9 rounded-xl object-cover" />
+        <Link href="/" className="flex items-center gap-3" aria-label="TrustLend home">
+          <BrandMark />
           <span className="leading-tight">
-            <strong className="block font-display text-base font-bold tracking-tight text-fg">TrustLend</strong>
-            <small className="hidden text-[11px] text-fg-subtle sm:block">Behavior-first credit on Stellar</small>
+            <strong className="block font-display text-base font-bold tracking-[-0.02em] text-fg">
+              TrustLend
+            </strong>
+            <small className="hidden font-mono text-[11px] text-fg-subtle sm:block">
+              Soroban Credit Ledger
+            </small>
           </span>
         </Link>
 
@@ -55,26 +56,30 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
             <a
               key={item.href}
               href={item.href}
-              className="rounded-full px-3 py-1.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               {item.label}
             </a>
           ))}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="hidden items-center gap-1.5 rounded-sm border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-fg-muted xl:inline-flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+            Stellar Testnet
+          </span>
           <ThemeToggle className="hidden sm:inline-flex" />
           <Link href={cta.href} className={cn(buttonClasses({ size: "sm" }), "hidden sm:inline-flex")}>
             {cta.label}
           </Link>
           <button
             type="button"
-            className="grid h-9 w-9 place-items-center rounded-md border border-border bg-surface text-fg-muted lg:hidden"
+            className="grid h-9 w-9 cursor-pointer place-items-center rounded-md border border-border bg-surface text-fg-muted transition-colors hover:border-border-strong hover:text-fg lg:hidden"
             onClick={() => setOpen((v) => !v)}
-            aria-label={open ? "Close menu" : "Open menu"}
+            aria-label={open ? "Close navigation menu" : "Open navigation menu"}
             aria-expanded={open}
           >
-            {open ? <Menu className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {open ? <X className="h-4 w-4" aria-hidden="true" /> : <Menu className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -87,7 +92,7 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: EASE_OUT }}
+            transition={{ duration: 0.2, ease: EASE_OUT }}
           >
             <div className="crypto-container flex flex-col gap-1 py-3">
               {items.map((item) => (
@@ -95,7 +100,7 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
                   key={item.href}
                   href={item.href}
                   onClick={() => setOpen(false)}
-                  className="rounded-lg px-3 py-2.5 text-sm font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
+                  className="rounded-md px-3 py-2.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                 >
                   {item.label}
                 </a>
@@ -105,19 +110,11 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
                 <Link href={cta.href} className={buttonClasses({ size: "sm" })} onClick={() => setOpen(false)}>
                   {cta.label}
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  className="grid h-8 w-8 place-items-center rounded-md text-fg-muted hover:bg-surface-2"
-                  aria-label="Close menu"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             </div>
           </motion.nav>
         )}
       </AnimatePresence>
-    </motion.header>
+    </header>
   );
 }

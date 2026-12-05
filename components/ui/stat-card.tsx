@@ -62,7 +62,7 @@ export function CountUp({ value, className, duration = 1.1 }: CountUpProps) {
       : `${prefix}${shouldAnimate && display !== null ? display : formatNumber(number, decimals, grouped)}${suffix}`;
 
   return (
-    <span ref={ref} className={cn("tabular-nums", className)}>
+    <span ref={ref} className={cn("font-mono tabular-nums [font-variant-numeric:tabular-nums_slashed-zero]", className)}>
       {text}
     </span>
   );
@@ -97,18 +97,18 @@ export function StatCard({ label, value, hint, delta, icon, tone = "primary", cl
   const up = typeof delta === "number" && delta >= 0;
   return (
     <motion.article
-      initial={reduce ? false : { opacity: 0, y: 12 }}
+      initial={reduce ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: 0.05 * index, ease: EASE_OUT }}
+      transition={{ duration: 0.24, delay: 0.03 * index, ease: EASE_OUT }}
       className={cn(
         "group relative overflow-hidden rounded-card border border-border bg-surface p-5 shadow-card",
         className,
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{label}</p>
+        <p className="text-xs font-medium text-fg-muted">{label}</p>
         {icon && (
-          <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", TONE[tone])} aria-hidden="true">
+          <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-sm border border-border", TONE[tone])} aria-hidden="true">
             {icon}
           </span>
         )}
@@ -117,11 +117,11 @@ export function StatCard({ label, value, hint, delta, icon, tone = "primary", cl
         <CountUp value={value} />
       </p>
       {(hint || typeof delta === "number") && (
-        <div className="mt-2 flex items-center gap-2 text-xs text-fg-muted">
+        <div className="mt-2.5 flex items-center gap-2 border-t border-border/60 pt-2.5 text-xs text-fg-muted">
           {typeof delta === "number" && (
             <span
               className={cn(
-                "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-semibold",
+                "inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums",
                 up ? "bg-success-soft text-success-soft-fg" : "bg-danger-soft text-danger-soft-fg",
               )}
             >
@@ -132,10 +132,6 @@ export function StatCard({ label, value, hint, delta, icon, tone = "primary", cl
           {hint && <span>{hint}</span>}
         </div>
       )}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/5 blur-2xl transition-opacity group-hover:opacity-100"
-      />
     </motion.article>
   );
 }

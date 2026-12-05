@@ -1,10 +1,9 @@
 "use client";
 
-import { motion } from "framer-motion";
+import Image from "next/image";
 import { Activity, Globe2, ShieldCheck, Zap } from "lucide-react";
 import type { HighlightContent, MetricItem } from "@/types/landing";
 import { CountUp } from "@/components/ui/stat-card";
-import { revealOnScroll, stagger, staggerItem } from "@/lib/motion";
 import { SectionHeading } from "./SectionHeading";
 
 interface ServicesSectionProps {
@@ -12,82 +11,91 @@ interface ServicesSectionProps {
   content: HighlightContent;
 }
 
-const FEATURES = [
+const CAPABILITIES = [
   {
     icon: Activity,
-    title: "Behavior-based scoring",
-    body: "Repayments, lending activity and transaction discipline move the score — not collateral or paid tasks.",
+    title: "Behavior-first credit limits",
+    body: "Verified repayment streaks and lending participation expand your borrowing capacity automatically.",
   },
   {
     icon: ShieldCheck,
-    title: "Enforced by contracts",
-    body: "Loan terms, escrow and defaults are handled by Soroban smart contracts you can read and verify.",
+    title: "Auditable Soroban contracts",
+    body: "Escrow holds, collateral ratios, pro-rata default settlement, and multisig pauses live openly on-chain.",
   },
   {
     icon: Zap,
-    title: "Settles in seconds",
-    body: "Stellar's rails move funds globally for a fraction of a cent, so payouts and repayments are instant.",
+    title: "Sub-five-second finality",
+    body: "Stellar settlement clears micro-loans and repayments for fractions of a cent without banking delays.",
   },
   {
     icon: Globe2,
-    title: "Built for emerging markets",
-    body: "Designed for freelancers and gig workers who have income history but no bank credit file.",
+    title: "Built beyond FICO borders",
+    body: "Engineered for global contractors, freelancers, and local merchants locked out of legacy underwriting.",
   },
 ];
 
 export function ServicesSection({ metrics, content }: ServicesSectionProps) {
   return (
-    <section id="introduce" className="section-anchor">
-      <div className="crypto-container">
-        {/* Metric strip */}
-        <motion.dl
-          variants={stagger}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, margin: "-60px" }}
-          className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border bg-border lg:grid-cols-4"
-        >
+    <section id="introduce" className="section-anchor border-b border-border bg-bg-subtle">
+      <div className="crypto-container py-16 md:py-24">
+        {/* Hairline metric strip */}
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
           {metrics.map((item) => (
-            <motion.div key={item.label} variants={staggerItem} className="bg-surface px-6 py-6">
-              <dt className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{item.label}</dt>
-              <dd className="mt-2 font-display text-3xl font-extrabold tracking-tight text-fg">
+            <div key={item.label} className="bg-surface px-6 py-5">
+              <dt className="text-xs font-medium text-fg-muted">{item.label}</dt>
+              <dd className="mt-2 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">
                 <CountUp value={item.value} />
               </dd>
-            </motion.div>
+            </div>
           ))}
-        </motion.dl>
+        </dl>
 
-        <div className="py-20 md:py-24">
-          <SectionHeading eyebrow="Why TrustLend" title={content.title} description={content.description} />
+        {/* Asymmetric architectural showcase: Protocol architecture asset + 2x2 hairline matrix */}
+        <div className="mt-16 grid items-stretch gap-8 lg:grid-cols-[0.88fr_1.12fr]">
+          <div className="flex flex-col justify-between rounded-lg border border-border bg-surface p-6 shadow-card">
+            <div>
+              <SectionHeading
+                align="left"
+                title={content.title}
+                description={content.description}
+              />
+              <p className="mt-6 rounded-md border border-accent/30 bg-accent-soft px-4 py-3 text-sm font-medium text-accent-soft-fg">
+                {content.callout}
+              </p>
+            </div>
 
-          <motion.div
-            variants={stagger}
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, margin: "-60px" }}
-            className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-          >
-            {FEATURES.map(({ icon: Icon, title, body }) => (
-              <motion.article
+            <div className="relative mt-6 aspect-[16/9] w-full overflow-hidden rounded-md border border-border bg-[#090B10]">
+              <Image
+                src="/assets/protocol-architecture.jpg"
+                alt="TrustLend multi-layered sovereign credit settlement architecture"
+                fill
+                sizes="(max-width: 1024px) 100vw, 480px"
+                className="object-cover object-center"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
+            {CAPABILITIES.map(({ icon: Icon, title, body }) => (
+              <article
                 key={title}
-                variants={staggerItem}
-                className="group rounded-card border border-border bg-surface p-6 shadow-card transition-transform duration-200 hover:-translate-y-0.5"
+                className="flex flex-col justify-between bg-surface p-6 transition-colors hover:bg-surface-hover"
               >
-                <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary-soft-fg">
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <h3 className="mt-4 font-display text-base font-semibold text-fg">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-fg-muted">{body}</p>
-              </motion.article>
+                <div>
+                  <span className="grid h-10 w-10 place-items-center rounded-md border border-border bg-surface-2 text-primary">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h3 className="mt-5 font-display text-lg font-bold tracking-tight text-fg">
+                    {title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+                    {body}
+                  </p>
+                </div>
+                <div className="mt-6 h-px w-8 bg-border-strong" aria-hidden="true" />
+              </article>
             ))}
-          </motion.div>
-
-          <motion.p
-            {...revealOnScroll}
-            className="mx-auto mt-10 max-w-2xl rounded-card border border-accent/30 bg-accent-soft/60 px-5 py-4 text-center text-sm font-medium text-accent-soft-fg"
-          >
-            {content.callout}
-          </motion.p>
+          </div>
         </div>
       </div>
     </section>

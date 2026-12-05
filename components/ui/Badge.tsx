@@ -26,11 +26,11 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 
 const TONE_CLASSES: Record<Exclude<BadgeTone, "green" | "gold" | "blue" | "yellow">, string> = {
   neutral: "bg-surface-2 text-fg-muted border-border",
-  primary: "bg-primary-soft text-primary-soft-fg border-transparent",
-  success: "bg-success-soft text-success-soft-fg border-transparent",
-  warning: "bg-warning-soft text-warning-soft-fg border-transparent",
-  danger: "bg-danger-soft text-danger-soft-fg border-transparent",
-  info: "bg-info-soft text-info-soft-fg border-transparent",
+  primary: "bg-primary-soft text-primary-soft-fg border-primary/25",
+  success: "bg-success-soft text-success-soft-fg border-success/25",
+  warning: "bg-warning-soft text-warning-soft-fg border-warning/25",
+  danger: "bg-danger-soft text-danger-soft-fg border-danger/25",
+  info: "bg-info-soft text-info-soft-fg border-info/25",
 };
 
 const LEGACY: Record<"green" | "gold" | "blue" | "yellow", keyof typeof TONE_CLASSES> = {
@@ -50,7 +50,7 @@ export function Badge({ children, tone, variant, dot = false, size = "md", class
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border font-semibold uppercase tracking-wide",
+        "inline-flex items-center gap-1.5 rounded-sm border font-mono font-medium",
         size === "sm" ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]",
         TONE_CLASSES[resolved],
         className,

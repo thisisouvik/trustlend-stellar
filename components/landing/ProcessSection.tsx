@@ -1,64 +1,77 @@
 "use client";
 
-import { motion } from "framer-motion";
 import type { StepItem } from "@/types/landing";
-import { revealOnScroll, stagger, staggerItem } from "@/lib/motion";
 import { SectionHeading } from "./SectionHeading";
 
 interface ProcessSectionProps {
   steps: StepItem[];
 }
 
+const TIERS = [
+  { name: "None", min: "0", limit: "Base", tone: "bg-surface-2" },
+  { name: "Beginner", min: "300", limit: "2x", tone: "bg-border-strong" },
+  { name: "Silver", min: "500", limit: "4x", tone: "bg-info" },
+  { name: "Gold", min: "700", limit: "7x", tone: "bg-accent" },
+  { name: "Platinum", min: "850+", limit: "Max", tone: "bg-primary" },
+];
+
 export function ProcessSection({ steps }: ProcessSectionProps) {
   return (
-    <section id="journey" className="section-anchor">
-      <div className="crypto-container grid items-start gap-12 py-20 md:py-24 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+    <section id="journey" className="section-anchor border-b border-border bg-bg-subtle">
+      <div className="crypto-container grid items-start gap-12 py-16 md:py-24 lg:grid-cols-[0.82fr_1.18fr] lg:gap-14">
         <div className="lg:sticky lg:top-24">
           <SectionHeading
             align="left"
-            eyebrow="Your journey"
             title="Trust that compounds with every healthy cycle"
-            description="From first sign-in to a growing credit line, each step feeds the next. Nothing here requires a bank, a credit file or collateral."
+            description="From first wallet signature to higher borrowing lines, each verified repayment strengthens your on-chain tier without paperwork."
           />
-          <motion.div {...revealOnScroll} className="mt-8 rounded-card border border-border bg-surface p-5 shadow-card">
-            <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Score range</p>
-            <div className="mt-3 h-2 w-full rounded-full bg-[image:var(--gradient-brand)]" aria-hidden="true" />
-            <div className="mt-2 flex justify-between text-[11px] font-semibold text-fg-subtle">
-              <span>0 · None</span>
-              <span>300 · Beginner</span>
-              <span>500 · Silver</span>
-              <span>700 · Gold</span>
-              <span>850+ · Platinum</span>
+
+          <div className="mt-8 overflow-hidden rounded-lg border border-border bg-surface shadow-card">
+            <div className="flex items-center justify-between border-b border-border bg-surface-2 px-4 py-2.5">
+              <span className="font-mono text-xs font-semibold text-fg">Credit Tier Brackets</span>
+              <span className="font-mono text-[11px] text-fg-subtle">0 - 850+ pts</span>
             </div>
-          </motion.div>
+            <div className="grid grid-cols-5 gap-1 p-4 pb-2" aria-hidden="true">
+              {TIERS.map((tier) => (
+                <span key={tier.name} className={`h-2 rounded-sm ${tier.tone}`} />
+              ))}
+            </div>
+            <dl className="grid grid-cols-5 gap-1 px-4 pb-4 pt-1 text-center">
+              {TIERS.map((tier) => (
+                <div key={tier.name}>
+                  <dt className="font-mono text-[11px] font-semibold text-fg [font-variant-numeric:tabular-nums]">
+                    {tier.min}
+                  </dt>
+                  <dd className="mt-0.5 text-[11px] text-fg-muted">{tier.name}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         </div>
 
-        <motion.ol
-          variants={stagger}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, margin: "-60px" }}
-          className="relative space-y-4 before:absolute before:bottom-6 before:left-[1.35rem] before:top-6 before:w-px before:bg-border"
-        >
+        <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface shadow-card">
           {steps.map((step) => (
-            <motion.li
+            <li
               key={step.step}
-              variants={staggerItem}
-              className="relative flex gap-5 rounded-card border border-border bg-surface p-5 shadow-card"
+              className="flex items-start gap-5 p-6 transition-colors hover:bg-surface-hover"
             >
               <span
-                className="relative z-10 grid h-11 w-11 shrink-0 place-items-center rounded-full border-4 border-bg bg-primary font-display text-sm font-bold text-primary-fg"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-sm border border-border-strong bg-surface-2 font-mono text-xs font-bold text-primary"
                 aria-hidden="true"
               >
                 {step.step}
               </span>
               <div>
-                <h3 className="font-display text-base font-semibold text-fg">{step.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">{step.description}</p>
+                <h3 className="font-display text-base font-bold tracking-tight text-fg sm:text-lg">
+                  {step.title}
+                </h3>
+                <p className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-fg-muted">
+                  {step.description}
+                </p>
               </div>
-            </motion.li>
+            </li>
           ))}
-        </motion.ol>
+        </ol>
       </div>
     </section>
   );

@@ -1,9 +1,7 @@
 "use client";
 
-import { CheckCircle2 } from "lucide-react";
-import { motion } from "framer-motion";
+import { Check } from "lucide-react";
 import type { ReasonItem } from "@/types/landing";
-import { stagger, staggerItem } from "@/lib/motion";
 import { SectionHeading } from "./SectionHeading";
 
 interface UspSectionProps {
@@ -12,32 +10,29 @@ interface UspSectionProps {
 
 export function UspSection({ items }: UspSectionProps) {
   return (
-    <section className="section-anchor bg-bg-subtle/60">
-      <div className="crypto-container py-20 md:py-24">
-        <SectionHeading
-          eyebrow="Why it works"
-          title="Built for people the credit system left out"
-          description="Freelancers, gig workers and small traders have real financial histories. TrustLend turns that history into credit."
-        />
+    <section className="section-anchor border-b border-border bg-bg">
+      <div className="crypto-container py-16 md:py-24">
+        <div className="grid items-start gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-14">
+          <SectionHeading
+            align="left"
+            title="Built for people the credit system left out"
+            description="Freelancers, gig workers, and local merchants already earn consistently. TrustLend converts verified financial behavior into transparent credit lines."
+          />
 
-        <motion.ul
-          variants={stagger}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, margin: "-60px" }}
-          className="mx-auto mt-12 grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {items.map((item) => (
-            <motion.li
-              key={item.title}
-              variants={staggerItem}
-              className="flex items-center gap-3 rounded-card border border-border bg-surface px-4 py-3.5 text-sm font-medium text-fg shadow-sm"
-            >
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
-              {item.title}
-            </motion.li>
-          ))}
-        </motion.ul>
+          <ul className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2">
+            {items.map((item) => (
+              <li
+                key={item.title}
+                className="flex items-center gap-3 bg-surface px-5 py-4 text-sm font-medium text-fg transition-colors hover:bg-surface-hover"
+              >
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-sm bg-accent-soft text-accent-soft-fg">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                {item.title}
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </section>
   );

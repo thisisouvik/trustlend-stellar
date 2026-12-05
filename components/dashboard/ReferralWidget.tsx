@@ -105,8 +105,33 @@ export function ReferralWidget() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    // Initial load runs inline with a cancellation guard, so mounting never sets
+    // state from inside the effect body itself (no cascading render).
+    let cancelled = false;
+
+    const loadInitial = async () => {
+      try {
+        const res = await fetch("/api/referrals");
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error ?? "Could not load your referral link.");
+        }
+        const json = (await res.json()) as ReferralData;
+        if (!cancelled) setData(json);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Something went wrong.");
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+
+    void loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Plain local (not a nested optional chain) so the callback dependency below
   // stays stable and the compiler can preserve the memoisation.

@@ -108,19 +108,21 @@ export function ReferralWidget() {
     void load();
   }, [load]);
 
-  const referralLink = data?.referralLink;
+  // Plain local (not a nested optional chain) so the callback dependency below
+  // stays stable and the compiler can preserve the memoisation.
+  const referralLinkValue = data?.referralLink;
 
   const copyLink = useCallback(async () => {
-    if (!referralLink) return;
+    if (!referralLinkValue) return;
     try {
-      await navigator.clipboard.writeText(referralLink);
+      await navigator.clipboard.writeText(referralLinkValue);
       setCopied(true);
       // Revert the button label so it can be used again.
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy automatically — select the link and copy it.");
     }
-  }, [referralLink]);
+  }, [referralLinkValue]);
 
   if (isLoading) {
     return (
@@ -136,7 +138,15 @@ export function ReferralWidget() {
       <section className="referral-widget">
         <h2 className="workspace-card-title">Invite friends</h2>
         <p className="referral-widget__error">{error}</p>
-        <button type="button" onClick={load} className="referral-widget__retry">
+        <button
+          type="button"
+          onClick={() => {
+            setIsLoading(true);
+            setError(null);
+            void load();
+          }}
+          className="referral-widget__retry"
+        >
           Retry
         </button>
       </section>

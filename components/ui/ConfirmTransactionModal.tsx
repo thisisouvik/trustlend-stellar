@@ -166,6 +166,7 @@ export function ConfirmTransactionModal({
 
 
   return (
+    <FocusTrap active={open} initialFocusRef={cancelButtonRef}>
     <div
       style={{
         position: "fixed",
@@ -359,6 +360,7 @@ export function ConfirmTransactionModal({
           }}
         >
           <button
+            ref={cancelButtonRef}
             onClick={onClose}
             disabled={confirming}
             style={{
@@ -423,5 +425,6 @@ export function ConfirmTransactionModal({
         />
       </div>
     </div>
+    </FocusTrap>
   );
 }

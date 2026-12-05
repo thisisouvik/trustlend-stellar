@@ -47,7 +47,6 @@ export function BorrowerReputationCard({
 }: BorrowerReputationCardProps) {
   const {
     score,
-    tier,
     tierLabel,
     interestRatePct,
     rateDiscountPct,

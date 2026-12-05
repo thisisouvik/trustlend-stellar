@@ -1,4 +1,3 @@
-import { NextRequest, NextResponse } from "next/server";
 import { withCronTimeoutGuard } from "@/lib/cron/with-timeout-guard";
 import { createDefaultSources } from "@/lib/oracle/sources";
 import {

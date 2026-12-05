@@ -88,8 +88,8 @@ export function ReferralWidget() {
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+    // No synchronous setState here: callers flip the loading/error state before
+    // invoking `load`, so the mount effect cannot trigger a cascading render.
     try {
       const res = await fetch("/api/referrals");
       if (!res.ok) {
@@ -105,20 +105,49 @@ export function ReferralWidget() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    // Initial load runs inline with a cancellation guard, so mounting never sets
+    // state from inside the effect body itself (no cascading render).
+    let cancelled = false;
+
+    const loadInitial = async () => {
+      try {
+        const res = await fetch("/api/referrals");
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error ?? "Could not load your referral link.");
+        }
+        const json = (await res.json()) as ReferralData;
+        if (!cancelled) setData(json);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Something went wrong.");
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+
+    void loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Plain local (not a nested optional chain) so the callback dependency below
+  // stays stable and the compiler can preserve the memoisation.
+  const referralLinkValue = data?.referralLink;
 
   const copyLink = useCallback(async () => {
-    if (!data?.referralLink) return;
+    if (!referralLinkValue) return;
     try {
-      await navigator.clipboard.writeText(data.referralLink);
+      await navigator.clipboard.writeText(referralLinkValue);
       setCopied(true);
       // Revert the button label so it can be used again.
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy automatically — select the link and copy it.");
     }
-  }, [data?.referralLink]);
+  }, [referralLinkValue]);
 
   if (isLoading) {
     return (
@@ -134,7 +163,15 @@ export function ReferralWidget() {
       <section className="referral-widget">
         <h2 className="workspace-card-title">Invite friends</h2>
         <p className="referral-widget__error">{error}</p>
-        <button type="button" onClick={load} className="referral-widget__retry">
+        <button
+          type="button"
+          onClick={() => {
+            setIsLoading(true);
+            setError(null);
+            void load();
+          }}
+          className="referral-widget__retry"
+        >
           Retry
         </button>
       </section>

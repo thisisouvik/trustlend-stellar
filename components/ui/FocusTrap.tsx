@@ -2,6 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
+const FOCUSABLE_SELECTOR =
+  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
 interface FocusTrapProps {
   children: React.ReactNode;
   active?: boolean;
@@ -27,18 +30,14 @@ export function FocusTrap({ children, active = true, initialFocusRef }: FocusTra
     previousFocusRef.current = previousFocus;
 
     // Focus the initial element or the first focusable element
-    const focusableSelector =
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-
-    const focusableElements = containerRef.current?.querySelectorAll<HTMLElement>(focusableSelector);
-    const firstFocusable = focusableElements?.[0];
-    const lastFocusable = focusableElements?.[focusableElements.length - 1];
+    const focusableElements =
+      containerRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
 
     // Move focus to initial focus ref or first focusable element
     if (initialFocusRef?.current) {
       initialFocusRef.current.focus();
-    } else if (firstFocusable) {
-      firstFocusable.focus();
+    } else if (focusableElements?.[0]) {
+      focusableElements[0].focus();
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -50,7 +49,7 @@ export function FocusTrap({ children, active = true, initialFocusRef }: FocusTra
 
       if (!focusableContainer) return;
 
-      const allFocusable = focusableContainer.querySelectorAll<HTMLElement>(focusableSelector);
+      const allFocusable = focusableContainer.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
       const firstElement = allFocusable[0];
       const lastElement = allFocusable[allFocusable.length - 1];
 
@@ -74,8 +73,10 @@ export function FocusTrap({ children, active = true, initialFocusRef }: FocusTra
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      // Restore focus to the element that had focus before
-      previousFocusRef.current?.focus();
+      // Restore focus to the element that had focus before, but only if it is
+      // still attached — focusing a detached node silently drops the focus ring.
+      const previous = previousFocusRef.current;
+      if (previous?.isConnected) previous.focus();
     };
   }, [active, initialFocusRef]);
 

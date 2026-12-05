@@ -3843,7 +3843,7 @@ mod mock_treasury {
 }
 
 /// Lending contract with a treasury and fee token configured and one loan
-/// request whose platform fee is accrued. When `fund` is set, the contract
+/// whose confirmed interest payment earns a fee. When `fund` is set, the contract
 /// also holds the fee tokens backing that accrual.
 /// Returns (env, lending_id, admin, fee_token, treasury_id, uncollected).
 fn setup_fee_collection(fund: bool) -> (Env, Address, Address, Address, Address, i128) {
@@ -3857,7 +3857,7 @@ fn setup_fee_collection(fund: bool) -> (Env, Address, Address, Address, Address,
     client.set_treasury(&admin, &treasury_id);
     client.set_fee_token(&admin, &fee_token);
 
-    client.create_loan_request(
+    let loan_id = client.create_loan_request(
         &borrower,
         &create_request_struct(
             &env,
@@ -3870,6 +3870,9 @@ fn setup_fee_collection(fund: bool) -> (Env, Address, Address, Address, Address,
             InterestRateModel::Fixed,
         ),
     );
+    client.approve_loan(&admin, &loan_id, &1);
+    client.activate_loan(&admin, &loan_id);
+    client.record_payment(&admin, &loan_id, &client.get_loan(&loan_id).total_due);
     let uncollected = client.get_uncollected_fees();
     assert!(uncollected > 0);
     if fund {
@@ -4180,4 +4183,7 @@ fn test_settle_defaulted_loan_preserves_other_active_loan_collateral() {
     let remaining = client.get_user_collateral_entries(&borrower);
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining.get(0).unwrap().amount, 100_000_000);
+    assert_eq!(client.get_total_collateral(&collateral_asset), SETUP_VAULT_DEPOSIT + 100_000_000);
 }
+
+mod fee_isolation;

@@ -1,4 +1,3 @@
-import { NextRequest, NextResponse } from "next/server";
 import { withCronTimeoutGuard } from "@/lib/cron/with-timeout-guard";
 import { getAdminKeypair } from "@/lib/stellar/server-contract";
 import { loadConfig, runLiquidationKeeper } from "@/scripts/liquidation-keeper";

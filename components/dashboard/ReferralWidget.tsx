@@ -88,8 +88,8 @@ export function ReferralWidget() {
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+    // No synchronous setState here: callers flip the loading/error state before
+    // invoking `load`, so the mount effect cannot trigger a cascading render.
     try {
       const res = await fetch("/api/referrals");
       if (!res.ok) {
@@ -108,17 +108,19 @@ export function ReferralWidget() {
     void load();
   }, [load]);
 
+  const referralLink = data?.referralLink;
+
   const copyLink = useCallback(async () => {
-    if (!data?.referralLink) return;
+    if (!referralLink) return;
     try {
-      await navigator.clipboard.writeText(data.referralLink);
+      await navigator.clipboard.writeText(referralLink);
       setCopied(true);
       // Revert the button label so it can be used again.
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy automatically — select the link and copy it.");
     }
-  }, [data?.referralLink]);
+  }, [referralLink]);
 
   if (isLoading) {
     return (

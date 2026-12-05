@@ -6,7 +6,6 @@ import {
   TrendingUp,
   ShieldCheck,
   Building2,
-  CheckCircle2,
   DollarSign,
   Users,
   Lock,
@@ -54,23 +53,27 @@ export function TreasuryDashboard() {
   const [data, setData] = useState<TreasuryData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const fetchTreasuryData = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch("/api/treasury");
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
-      }
-    } catch (err) {
-      console.error("Failed to fetch treasury data:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchTreasuryData();
+    let cancelled = false;
+
+    const fetchTreasuryData = async () => {
+      try {
+        const res = await fetch("/api/treasury");
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled) setData(json);
+      } catch (err) {
+        if (!cancelled) console.error("Failed to fetch treasury data:", err);
+      } finally {
+        // `loading` starts as true, so only the terminal state needs a write.
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    void fetchTreasuryData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (loading && !data) {
@@ -175,7 +178,7 @@ export function TreasuryDashboard() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {signers.map((s, idx) => (
+          {signers.map((s) => (
             <div
               key={s.address}
               className="p-3.5 rounded-xl border flex items-center justify-between bg-surface/60 border-border"

@@ -4,9 +4,7 @@ import { useState, useMemo } from "react";
 import {
   AssetRiskConfig,
   InterestRateCurveConfig,
-  ProtocolFeeConfig,
   RiskParametersState,
-  RiskParameterUpdateAudit,
   RISK_PARAMETER_BOUNDS,
   generateRateCurvePoints,
   computeBorrowRateBps,
@@ -20,7 +18,6 @@ interface AdminRiskParametersDashboardProps {
 
 export function AdminRiskParametersDashboard({
   initialState,
-  adminEmail,
 }: AdminRiskParametersDashboardProps) {
   const [state, setState] = useState<RiskParametersState>(initialState);
   const [activeTab, setActiveTab] = useState<"collateral" | "curves" | "fees" | "audit">("collateral");
@@ -28,8 +25,6 @@ export function AdminRiskParametersDashboard({
 
   // Edit states for modals
   const [editingAsset, setEditingAsset] = useState<AssetRiskConfig | null>(null);
-  const [editingCurve, setEditingCurve] = useState<InterestRateCurveConfig | null>(null);
-  const [editingFees, setEditingFees] = useState<ProtocolFeeConfig | null>(null);
 
   // Form inputs for asset editing
   const [assetForm, setAssetForm] = useState<{

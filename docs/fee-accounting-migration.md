@@ -1,5 +1,12 @@
 # Collateral reserves and settled-interest fees
 
+The scheduled fee's interest basis is fixed at loan creation (or at migration
+for a historical loan). Floating-rate changes do not reprice interest already
+paid: subsequent fees use the original ratio and remain capped at the scheduled
+fee. A lower final interest payment earns only its proportional fee; a higher
+rate cannot increase the scheduled cap. Migration cannot reconstruct a loan's
+rate history, so it uses that loan's current interest as its future fee basis.
+
 Loan requests store their scheduled `platform_fee` but do not earn it. The
 admin's existing `record_payment` entry point confirms payments after Horizon
 settlement; it does not move payment tokens itself. Repayments retire principal
@@ -63,6 +70,11 @@ withdrawal entitlement would recreate the collateral-drain risk. Reclaiming
 such excess would require a separately reviewed reconciliation/migration, with
 complete depositor evidence. Existing insolvency also requires reconciliation;
 this change cannot recreate collateral already spent before the upgrade.
+
+Unsupported-token sweeping follows the same reserve policy, including for an
+asset first encountered by a sweep. It can transfer only the excess over both
+the collateral reserve and any uncollected protocol fees. An asset's absence
+from the whitelist does not prove that a legacy balance is unencumbered.
 
 Normal deposits/withdrawals/default seizure remain available while the loan
 pages are migrated and update the conservative reserve atomically. The final

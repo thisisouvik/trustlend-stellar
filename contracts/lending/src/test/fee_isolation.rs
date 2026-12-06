@@ -279,3 +279,126 @@ fn changing_a_legacy_fee_asset_reserves_only_its_preexisting_balance() {
     assert_eq!(client.get_total_collateral(&new_fee_asset), 123);
     assert_eq!(token::Client::new(&env, &new_fee_asset).balance(&id), 123);
 }
+
+#[test]
+fn sweep_preserves_legacy_reserves_and_uncollected_fees_together() {
+    let (env, id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &id);
+    legacy_layout(&env, &id, &asset, 0);
+    client.migrate_fee_accounting(&admin, &1);
+    let fee_asset = new_collateral_token(&env);
+    mint_tokens(&env, &fee_asset, &id, 123);
+    client.set_fee_token(&admin, &fee_asset);
+    let loan_id = active_loan(&env, &client, &admin, &borrower, &asset);
+    let loan = client.get_loan(&loan_id);
+    client.record_payment(&admin, &loan_id, &loan.total_due);
+    mint_tokens(&env, &fee_asset, &id, loan.platform_fee + 100);
+    let recipient = Address::generate(&env);
+
+    // Only the newly funded excess is recoverable; neither reserve is spare liquidity.
+    assert!(client
+        .try_sweep_tokens(&admin, &fee_asset, &recipient, &101)
+        .is_err());
+    client.sweep_tokens(&admin, &fee_asset, &recipient, &100);
+    assert_eq!(
+        token::Client::new(&env, &fee_asset).balance(&id),
+        123 + loan.platform_fee
+    );
+    assert_eq!(client.get_total_collateral(&fee_asset), 123);
+    assert_eq!(client.get_uncollected_fees(), loan.platform_fee);
+}
+
+#[test]
+fn sweep_cannot_release_an_unseen_legacy_asset() {
+    let (env, id, admin, _borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &id);
+    legacy_layout(&env, &id, &asset, 0);
+    client.migrate_fee_accounting(&admin, &1);
+    let unseen = new_collateral_token(&env);
+    mint_tokens(&env, &unseen, &id, 123);
+    let recipient = Address::generate(&env);
+    assert!(client
+        .try_sweep_tokens(&admin, &unseen, &recipient, &1)
+        .is_err());
+    assert_eq!(token::Client::new(&env, &unseen).balance(&id), 123);
+    assert_eq!(client.get_total_collateral(&unseen), 123);
+}
+
+#[test]
+fn floating_repricing_does_not_reprice_already_settled_interest_fees() {
+    for rate in [500, 2000] {
+        let (env, id, admin, borrower, asset) = setup();
+        let client = LendingContractClient::new(&env, &id);
+        let loan_id = create_and_activate_loan(
+            &env,
+            &client,
+            &admin,
+            &borrower,
+            &asset,
+            &InterestRateModel::Floating,
+        );
+        let loan = client.get_loan(&loan_id);
+        let interest = loan.total_due - loan.amount;
+        let paid_interest = interest / 4;
+        client.record_payment(&admin, &loan_id, &(loan.amount + paid_interest));
+        let earned = client.get_uncollected_fees();
+        client.update_floating_rate(&admin, &loan_id, &rate);
+        assert_eq!(client.get_uncollected_fees(), earned);
+        // A subsequent tiny payment must not retroactively charge a new ratio on old payments.
+        client.record_payment(&admin, &loan_id, &1);
+        assert_eq!(
+            client.get_uncollected_fees(),
+            loan.platform_fee * (paid_interest + 1) / interest
+        );
+        let updated = client.get_loan(&loan_id);
+        client.record_payment(&admin, &loan_id, &updated.remaining_due);
+        let total_interest_paid = updated.total_due - updated.amount;
+        assert_eq!(
+            client.get_uncollected_fees(),
+            loan.platform_fee * total_interest_paid.min(interest) / interest
+        );
+    }
+}
+
+#[test]
+fn migration_pins_the_historical_fee_basis_before_repricing() {
+    let (env, id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &id);
+    let loan_id = create_and_activate_loan(
+        &env,
+        &client,
+        &admin,
+        &borrower,
+        &asset,
+        &InterestRateModel::Floating,
+    );
+    let loan = client.get_loan(&loan_id);
+    let interest = loan.total_due - loan.amount;
+    let paid_interest = interest / 4;
+    client.record_payment(&admin, &loan_id, &(loan.amount + paid_interest));
+    let historical_fee = client.get_uncollected_fees();
+    legacy_layout(&env, &id, &asset, historical_fee);
+    env.as_contract(&id, || {
+        env.storage()
+            .persistent()
+            .remove(&DataKey::LoanFeeInterest(loan_id));
+        env.storage()
+            .persistent()
+            .remove(&DataKey::LoanAccruedFee(loan_id));
+    });
+    client.migrate_fee_accounting(&admin, &1);
+    client.update_floating_rate(&admin, &loan_id, &500);
+    client.record_payment(&admin, &loan_id, &1);
+    assert_eq!(
+        client.get_uncollected_fees(),
+        loan.platform_fee * (paid_interest + 1) / interest - historical_fee
+    );
+    env.as_contract(&id, || {
+        assert_eq!(
+            env.storage()
+                .persistent()
+                .get::<_, i128>(&DataKey::LoanFeeInterest(loan_id)),
+            Some(interest)
+        );
+    });
+}

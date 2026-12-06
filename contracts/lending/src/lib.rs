@@ -264,6 +264,8 @@ pub enum DataKey {
     TotalCollateral(Address),
     /// Cumulative fee already recognised for a loan's settled interest.
     LoanAccruedFee(u32),
+    /// Interest used to price the scheduled fee, unaffected by later rate changes.
+    LoanFeeInterest(u32),
     FeeAccountingReady,
     FeeMigrationCursor,
     FeeMigrationEnd,
@@ -670,9 +672,19 @@ impl LendingContract {
         if amount > balance {
             panic!("Insufficient balance to sweep");
         }
-        // Uncollected platform fees belong to the treasury (Issue #338).
+        // An unsupported legacy asset can still back unindexed depositors.
+        // Pin its conservative reserve before an outgoing transfer changes the balance.
+        let reserved = Self::change_collateral_reserve(&env, &token, 0);
+        let unreserved = balance.saturating_sub(reserved).max(0);
+        if amount > unreserved {
+            panic!("Cannot sweep collateral reserves");
+        }
+        // Uncollected fees and collateral are separate liabilities, so protect their sum.
         if Self::get_fee_token(env.clone()) == Some(token.clone())
-            && amount > balance - Self::get_uncollected_fees(env.clone())
+            && amount
+                > unreserved
+                    .saturating_sub(Self::get_uncollected_fees(env.clone()))
+                    .max(0)
         {
             panic!("Cannot sweep uncollected protocol fees");
         }
@@ -836,9 +848,14 @@ impl LendingContract {
                 .persistent()
                 .get::<_, LoanRecord>(&DataKey::Loan(id))
             {
-                env.storage()
-                    .persistent()
-                    .set(&DataKey::LoanAccruedFee(id), &Self::settled_fee(&loan));
+                env.storage().persistent().set(
+                    &DataKey::LoanFeeInterest(id),
+                    &(loan.total_due - loan.amount),
+                );
+                env.storage().persistent().set(
+                    &DataKey::LoanAccruedFee(id),
+                    &Self::settled_fee(&env, &loan),
+                );
             }
         }
         env.storage()
@@ -1603,6 +1620,9 @@ impl LendingContract {
         env.storage()
             .persistent()
             .set(&DataKey::LoanAccruedFee(loan_id), &0i128);
+        env.storage()
+            .persistent()
+            .set(&DataKey::LoanFeeInterest(loan_id), &interest);
 
         // Track per-borrower list
         Self::store_borrower_loan_id(&env, &borrower, loan_id);
@@ -1818,7 +1838,7 @@ impl LendingContract {
             loan.remaining_due -= amount;
         }
 
-        let settled_fee = Self::settled_fee(&loan);
+        let settled_fee = Self::settled_fee(&env, &loan);
         let accrued: i128 = env.storage().persistent().get(&DataKey::LoanAccruedFee(loan_id)).unwrap_or(0);
         if settled_fee > accrued {
             let fees = Self::get_uncollected_fees(env.clone())
@@ -2691,11 +2711,18 @@ impl LendingContract {
 
     /// Principal is repaid first; only the interest portion earns a fee.
     /// Cumulative rounding makes split payments equivalent to one payment.
-    fn settled_fee(loan: &LoanRecord) -> i128 {
-        let interest = loan
-            .total_due
-            .checked_sub(loan.amount)
-            .expect("Invalid loan interest");
+    fn settled_fee(env: &Env, loan: &LoanRecord) -> i128 {
+        // Repricing changes unpaid debt, not the fee ratio on payments already settled.
+        // Migration establishes this basis for every historical loan before payments resume.
+        let interest = env
+            .storage()
+            .persistent()
+            .get(&DataKey::LoanFeeInterest(loan.id))
+            .unwrap_or_else(|| {
+                loan.total_due
+                    .checked_sub(loan.amount)
+                    .expect("Invalid loan interest")
+            });
         if interest <= 0 || loan.platform_fee <= 0 {
             return 0;
         }

@@ -219,7 +219,14 @@ Good first stops: the [roadmap](docs/roadmap.md), open issues labelled `good fir
 
 ## Security
 
-Please do **not** open public issues for vulnerabilities. Follow the disclosure process in [SECURITY.md](SECURITY.md).
+Please do **not** open public issues for vulnerabilities. Follow the coordinated disclosure process in [SECURITY.md](SECURITY.md). Note that TrustLend is a completely free open-source project with **no** paid bug bounties or financial rewards; verified disclosures receive safe harbor and public attribution.
+
+## Sponsoring & Funding
+
+TrustLend is completely free and open source. If you or your organization would like to support ongoing development, security hardening, and open-source infrastructure, voluntary sponsorships and grants are welcome:
+
+- **Drips / On-chain Funding:** [`FUNDING.json`](FUNDING.json) (`0x579Be22e7F1AaA2f1697F72ee89AcF7f655DfEC7`)
+- **Maintainer Contact:** `souvikmandals10@gmail.com`
 
 ## License
 

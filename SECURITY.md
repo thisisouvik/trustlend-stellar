@@ -2,7 +2,7 @@
 
 TrustLend is an open-source decentralized lending protocol built on Stellar and Soroban. We welcome security researchers, developers, and community members to inspect our smart contracts, API endpoints, and infrastructure to help identify potential vulnerabilities.
 
-> **Program Notice:** TrustLend is an open-source educational and community project. We do **not** operate a paid bug bounty program and do **not** offer financial rewards, bounties, or monetary compensation for vulnerability submissions. We provide safe harbor, public acknowledgment, and contributor attribution in repository release notes and security advisories for confirmed responsible disclosures.
+> **Open-Source Notice:** TrustLend is a completely free, community-driven open-source project. We do **not** offer paid bug bounties, financial rewards, or monetary compensation for vulnerability submissions or contributions. Valid, responsibly disclosed vulnerabilities receive safe harbor, timely remediation, and public credit in release notes and security advisories. Voluntary funding or sponsorship to support open-source infrastructure and development is warmly welcome via [FUNDING.json](FUNDING.json) or by contacting `souvikmandals10@gmail.com`.
 
 ---
 

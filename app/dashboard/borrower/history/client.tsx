@@ -21,7 +21,6 @@ interface BorrowerHistoryClientProps {
 export function BorrowerHistoryClient({
   initialTransactions,
   hasMore,
-  nextCursor,
 }: BorrowerHistoryClientProps) {
   return (
     <TransactionList

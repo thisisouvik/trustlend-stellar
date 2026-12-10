@@ -647,26 +647,27 @@ export function BorrowerForms({
   const router = useRouter();
   const [monitoringDays] = useState(0);
   const [, setSorobanLoading] = useState(false);
-  const [walletAddress, setWalletAddress] = useState<string | null>(null);
-  const [walletProvider, setWalletProvider] =
-    useState<StellarWalletProvider>("freighter");
+  const [walletAddress, setWalletAddress] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem("wallet_address");
+  });
+  const [walletProvider, setWalletProvider] = useState<StellarWalletProvider>(
+    () => {
+      if (typeof window === "undefined") return "freighter";
+      return getStoredWalletProvider() ?? "freighter";
+    },
+  );
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const pendingLoans = loans.filter(
     (loan) => String(loan.status) === "requested"
   );
 
-  // Sync connected wallet on mount
+  // Initial provider / address are hydrated by the state initializers above, so
+  // this effect only reconciles with a live wallet — and does so asynchronously,
+  // which keeps it out of the cascading-render path.
   useEffect(() => {
     const storedProvider = getStoredWalletProvider() ?? "freighter";
-    setWalletProvider(storedProvider);
-
-    if (typeof window !== "undefined") {
-      const storedAddr = window.localStorage.getItem("wallet_address");
-      if (storedAddr) {
-        setWalletAddress(storedAddr);
-      }
-    }
 
     // Best effort background check for live wallet
     getConnectedWallet(storedProvider)

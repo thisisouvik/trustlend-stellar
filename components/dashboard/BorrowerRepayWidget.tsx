@@ -8,7 +8,7 @@ import {
   getWalletProviderLabel,
   signTransactionWithWallet,
 } from "@/lib/stellar/wallet";
-import { formatCurrency, formatXlmPrecise } from "@/lib/utils/formatting";
+import { formatCurrency } from "@/lib/utils/formatting";
 import {
   splitRepaymentAcrossLenders,
   type LenderContribution,
@@ -202,6 +202,16 @@ const STEP_LABELS: Record<Step, string> = {
   recording: "Recording repayment...",
 };
 
+/** Ticks once a minute so elapsed-day maths can stay out of the render body. */
+function useNow(intervalMs = 60_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
 export function BorrowerRepayWidget({
   loan,
   dueAmount: initialDue,
@@ -250,15 +260,47 @@ export function BorrowerRepayWidget({
   }, [loan.id]);
 
   useEffect(() => {
-    fetchRepayments();
-    fetchPreflight();
-  }, [fetchRepayments, fetchPreflight]);
+    let cancelled = false;
+
+    // Initial load runs inline (with a cancellation guard) instead of calling the
+    // memoised refreshers, so mounting cannot set state synchronously.
+    const loadInitial = async () => {
+      try {
+        const res = await fetch(`/api/loans/repayments?loanId=${loan.id}`);
+        if (res.ok && !cancelled) {
+          const json = await res.json();
+          setRepayments(json.repayments ?? []);
+        }
+      } catch {
+        /* non-fatal */
+      }
+      try {
+        const res = await fetch(`/api/loans/repay/preflight?loanId=${loan.id}`);
+        if (res.ok && !cancelled) {
+          const json = await res.json();
+          setBreakdownData(json.breakdown);
+          setDueAmount(json.breakdown.remainingDue);
+        }
+      } catch {
+        /* non-fatal */
+      }
+    };
+
+    void loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, [loan.id]);
+
+  // Render must stay pure: read "now" from state, refreshed on a timer, instead of
+  // calling Date.now() (an impure function) during render.
+  const nowMs = useNow();
 
   const totalDuration = breakdownData?.durationDays ?? loan.duration_days ?? 30;
   const initialElapsed = breakdownData?.earlyRepayment?.elapsedDays ?? (
     loan.created_at
-      ? getElapsedDays(loan.created_at, Date.now(), totalDuration)
-      : (loan.due_at ? Math.max(1, Math.min(totalDuration, totalDuration - Math.max(0, Math.ceil((new Date(loan.due_at).getTime() - Date.now()) / (1000 * 60 * 60 * 24))))) : 1)
+      ? getElapsedDays(loan.created_at, nowMs, totalDuration)
+      : (loan.due_at ? Math.max(1, Math.min(totalDuration, totalDuration - Math.max(0, Math.ceil((new Date(loan.due_at).getTime() - nowMs) / (1000 * 60 * 60 * 24))))) : 1)
   );
   const activeElapsedDays = customElapsedDays ?? initialElapsed;
 

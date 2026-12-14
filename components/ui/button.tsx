@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "./cn";
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "default";
+export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "destructive" | "default";
 export type ButtonSize = "sm" | "md" | "lg" | "icon";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -24,7 +24,7 @@ export function buttonClasses({
   size?: ButtonSize;
   className?: string;
 }): string {
-  const v = variant === "default" ? "primary" : variant;
+  const v = variant === "default" ? "primary" : variant === "destructive" ? "danger" : variant;
   return cn(
     "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold",
     "transition-[background-color,color,box-shadow,transform] duration-150 ease-out",

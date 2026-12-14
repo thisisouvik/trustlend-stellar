@@ -195,7 +195,7 @@ export function WalletCard({
                 <p className="wallet-card-subtitle">
                   {walletConnected
                     ? `${walletProviderLabel} · ${shortAddress}`
-                    : shortAddress}
+                    : "Stellar wallet"}
                 </p>
               </div>
             </div>

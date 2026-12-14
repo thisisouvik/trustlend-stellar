@@ -1,3 +1,4 @@
+import { LendingActions } from "@/components/dashboard/LendingActions";
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { WalletCard } from "@/components/dashboard/WalletCard";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
@@ -11,7 +12,7 @@ import { metaString } from "@/lib/db/metadata";
 import { getProfile } from "@/lib/db/queries";
 import { ledgerToRow, loanToRow, positionToRow } from "@/lib/db/rows";
 import { ledgerTransactions, loans as loansTable, poolPositions } from "@/lib/db/schema";
-import { formatTokenBalance } from "@/lib/utils/formatting";
+import { formatCurrency } from "@/lib/utils/formatting";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import { LenderUtilizationChart } from "@/components/dashboard/LenderUtilizationChart";
 import Link from "next/link";
@@ -68,8 +69,8 @@ export default async function LenderHomePage() {
   return (
     <WorkspaceFrame
       roleLabel="Lender Dashboard"
-      heading="Welcome back 👋"
-      description="Your lending overview at a glance. Use the navigation to fund loans or manage your pool investments."
+      heading="Lending overview"
+      description="Manage your positions, earnings and loan funding."
       email={user.email ?? null}
       userName={String(
         user.fullName ?? profile?.full_name ?? "",
@@ -92,186 +93,15 @@ export default async function LenderHomePage() {
       links={lenderNavLinks}
     >
       <div className="workspace-stack">
-        {/* ── Quick action cards ──────────────────────────────────── */}
-        <section className="workspace-grid workspace-grid--two">
-          {/* P2P Marketplace CTA */}
-          <Link
-            href="/dashboard/lender/marketplace"
-            style={{ textDecoration: "none" }}
-          >
-            <article
-              className="workspace-card"
-              style={{
-                cursor: "pointer",
-                border: "1px solid color-mix(in srgb, var(--primary) 35%, transparent)",
-                transition: "border-color 0.2s, transform 0.15s",
-                height: "100%",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  marginBottom: "0.75rem",
-                }}
-              >
-                <span style={{ fontSize: "2rem" }}>🏪</span>
-                {openLoanCount > 0 && (
-                  <span
-                    style={{
-                      background: "color-mix(in srgb, var(--danger) 15%, transparent)",
-                      color: "var(--warning)",
-                      borderRadius: "9999px",
-                      padding: "0.2rem 0.7rem",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                    }}
-                  >
-                    {openLoanCount} open
-                  </span>
-                )}
-              </div>
-              <h2 className="workspace-card-title">Loan Marketplace</h2>
-              <p
-                className="workspace-card-copy"
-                style={{ opacity: 0.65, fontSize: "0.875rem" }}
-              >
-                Browse open borrower requests. Fund directly with Varial or
-                Albedo — XLM goes straight to the borrower&apos;s Stellar
-                wallet. Earn interest on repayment.
-              </p>
-              <p
-                style={{
-                  marginTop: "1rem",
-                  fontSize: "0.85rem",
-                  color: "var(--primary)",
-                  fontWeight: 600,
-                }}
-              >
-                Go to Marketplace →
-              </p>
-            </article>
-          </Link>
+        <LendingActions
+          openLoans={openLoanCount}
+          positions={positions.length}
+          activePositions={metrics.activePositions}
+          deployed={formatCurrency(metrics.deployedCapital)}
+          earnings={formatCurrency(netEarnings)}
+          positive={netEarnings >= 0}
+        />
 
-          {/* Pool Investment CTA */}
-          <Link
-            href="/dashboard/lender/pools"
-            style={{ textDecoration: "none" }}
-          >
-            <article
-              className="workspace-card"
-              style={{
-                cursor: "pointer",
-                border: "1px solid color-mix(in srgb, var(--accent) 25%, transparent)",
-                transition: "border-color 0.2s, transform 0.15s",
-                height: "100%",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  marginBottom: "0.75rem",
-                }}
-              >
-                <span style={{ fontSize: "2rem" }}>🏦</span>
-                {positions.length > 0 && (
-                  <span
-                    style={{
-                      background: "color-mix(in srgb, var(--accent) 12%, transparent)",
-                      color: "var(--accent)",
-                      borderRadius: "9999px",
-                      padding: "0.2rem 0.7rem",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                    }}
-                  >
-                    {positions.length} position
-                    {positions.length !== 1 ? "s" : ""}
-                  </span>
-                )}
-              </div>
-              <h2 className="workspace-card-title">Pool Investment</h2>
-              <p
-                className="workspace-card-copy"
-                style={{ opacity: 0.65, fontSize: "0.875rem" }}
-              >
-                Deposit XLM into a lending pool and earn passive APR. The pool
-                automatically funds matching borrower requests — no action
-                needed from your side.
-              </p>
-              <p
-                style={{
-                  marginTop: "1rem",
-                  fontSize: "0.85rem",
-                  color: "var(--accent)",
-                  fontWeight: 600,
-                }}
-              >
-                Manage Pools →
-              </p>
-            </article>
-          </Link>
-        </section>
-
-        {/* ── Summary stats row ───────────────────────────────────── */}
-        <section className="workspace-grid workspace-grid--two">
-          {[
-            {
-              label: "Total Deployed",
-              value: formatTokenBalance(metrics.deployedCapital),
-              sub: `${metrics.activePositions} active pool position${metrics.activePositions !== 1 ? "s" : ""}`,
-            },
-            {
-              label: "Net Earnings",
-              value: formatTokenBalance(netEarnings),
-              sub: "Total accumulated interest",
-              highlight: true,
-              positive: netEarnings >= 0,
-            },
-          ].map((stat) => (
-            <article key={stat.label} className="workspace-card">
-              <p
-                style={{
-                  fontSize: "0.78rem",
-                  opacity: 0.55,
-                  marginBottom: "0.35rem",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.06em",
-                }}
-              >
-                {stat.label}
-              </p>
-              <p
-                style={{
-                  fontSize: "1.6rem",
-                  fontWeight: 700,
-                  color: stat.highlight
-                    ? stat.positive
-                      ? "var(--accent)"
-                      : "var(--danger)"
-                    : "inherit",
-                  lineHeight: 1.1,
-                }}
-              >
-                {stat.value}
-              </p>
-              <p
-                style={{
-                  fontSize: "0.78rem",
-                  opacity: 0.45,
-                  marginTop: "0.3rem",
-                }}
-              >
-                {stat.sub}
-              </p>
-            </article>
-          ))}
-        </section>
-
-        {/* ── Pool utilization history ─────────────────────────────── */}
         <section className="workspace-grid workspace-grid--full">
           <LenderUtilizationChart range="30d" />
         </section>
@@ -340,11 +170,11 @@ export default async function LenderHomePage() {
                         </td>
                         <td>
                           <strong>
-                            {formatTokenBalance(Number(pos.principal_amount ?? 0))}
+                            {formatCurrency(Number(pos.principal_amount ?? 0))}
                           </strong>
                         </td>
                         <td style={{ color: "var(--accent)" }}>
-                          {formatTokenBalance(Number(pos.earned_interest ?? 0))}
+                          {formatCurrency(Number(pos.earned_interest ?? 0))}
                         </td>
                       </tr>
                     ))}
@@ -432,7 +262,7 @@ export default async function LenderHomePage() {
                           </td>
                           <td>
                             <strong>
-                              {formatTokenBalance(Number(tx.amount ?? 0))}
+                              {formatCurrency(Number(tx.amount ?? 0))}
                             </strong>
                           </td>
                           <td>
@@ -509,7 +339,7 @@ export default async function LenderHomePage() {
               background: "color-mix(in srgb, var(--warning) 5%, transparent)",
             }}
           >
-            <h2 className="workspace-card-title">⚠️ KYC Not Verified</h2>
+            <h2 className="workspace-card-title">KYC not verified</h2>
             <p className="workspace-card-copy">
               Complete your KYC verification to unlock loan funding. Lenders
               must be verified before deploying capital.

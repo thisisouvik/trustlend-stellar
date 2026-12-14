@@ -59,10 +59,7 @@ export default async function AdminPoolsPage() {
       email={user.email ?? null}
       userName={String(user.fullName ?? "Admin")}
       metrics={presentAdminMetrics(metrics)}
-      links={[
-        ...adminNavLinks,
-        { href: "/dashboard/admin/pools", label: "Pool Management" },
-      ]}
+      links={[...adminNavLinks]}
       currentPath="/dashboard/admin/pools"
       showProfileAlert={false}
     >

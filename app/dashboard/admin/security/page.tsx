@@ -87,6 +87,7 @@ export default async function AdminSecurityPage() {
           inLoansOrPools={Number(flaggedProfiles.length)}
           pending={Number(maliciousIds.size)}
           inLoansLabel="Flagged"
+          pendingLabel="Malicious indicators"
           compact
           inLoansIsCurrency={false}
           pendingIsCurrency={false}

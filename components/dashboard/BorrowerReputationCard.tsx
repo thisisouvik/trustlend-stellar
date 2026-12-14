@@ -1,7 +1,7 @@
 "use client";
 
 import { BorrowerReputationResult } from "@/lib/reputation/scoring";
-import { formatTokenBalance } from "@/lib/utils/formatting";
+import { formatCurrency } from "@/lib/utils/formatting";
 
 interface BorrowerReputationCardProps {
   reputation: BorrowerReputationResult;
@@ -197,7 +197,7 @@ export function BorrowerReputationCard({
                 Max Credit Limit
               </span>
               <p style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "var(--primary)" }}>
-                {formatTokenBalance(maxLoanXlm)}
+                {formatCurrency(maxLoanXlm)}
               </p>
             </div>
           </div>

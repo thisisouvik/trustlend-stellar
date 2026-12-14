@@ -88,6 +88,7 @@ export default async function AdminUsersPage({
           inLoansOrPools={totalUsers}
           pending={flagged}
           inLoansLabel="Users"
+          pendingLabel="Flagged"
           compact
           inLoansIsCurrency={false}
           pendingIsCurrency={false}

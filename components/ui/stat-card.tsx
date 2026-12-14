@@ -114,7 +114,7 @@ export function StatCard({ label, value, hint, delta, icon, tone = "primary", cl
         )}
       </div>
       <p className="mt-3 font-display text-2xl font-bold tracking-tight text-fg md:text-[1.75rem]">
-        <CountUp value={value} />
+        <span className="tabular-nums">{value}</span>
       </p>
       {(hint || typeof delta === "number") && (
         <div className="mt-2 flex items-center gap-2 text-xs text-fg-muted">

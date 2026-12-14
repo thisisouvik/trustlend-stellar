@@ -104,6 +104,7 @@ export default async function AdminActivityPage() {
           inLoansOrPools={allTime}
           pending={today}
           inLoansLabel="Platform All-time"
+          pendingLabel="Today’s volume"
           compact
         />
       )}

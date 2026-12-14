@@ -1,3 +1,4 @@
+import { AdminOverview } from "@/components/dashboard/AdminOverview";
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { WalletCard } from "@/components/dashboard/WalletCard";
 import { AdminUsersTable } from "@/components/dashboard/AdminUsersTable";
@@ -139,8 +140,8 @@ export default async function AdminDashboardPage() {
   return (
     <WorkspaceFrame
       roleLabel="Trade Vault Admin"
-      heading="Control Panel"
-      description="Monitor platform health, credit activity, and security posture across TrustLend operations."
+      heading="Platform overview"
+      description="Monitor user activity, lending and platform security."
       email={user.email ?? null}
       userName={String(user.fullName ?? "Admin")}
       metrics={presentAdminMetrics(metrics)}
@@ -154,6 +155,7 @@ export default async function AdminDashboardPage() {
           inLoansOrPools={sanctionedAmount}
           pending={txToday}
           inLoansLabel="Sanctioned"
+          pendingLabel="Today’s volume"
           compact
         />
       )}
@@ -168,30 +170,19 @@ export default async function AdminDashboardPage() {
           </article>
         ) : (
           <>
-            <section className="workspace-grid workspace-grid--three">
-              <article className="workspace-card">
-                <h2 className="workspace-card-title">Users & access</h2>
-                <p className="workspace-card-copy">Active now: {activeUsers}</p>
-                <p className="workspace-card-copy">Total users: {totalUsers}</p>
-                <p className="workspace-card-copy">Borrowers: {borrowersCount}</p>
-                <p className="workspace-card-copy">Lenders: {lendersCount}</p>
-              </article>
-
-              <article className="workspace-card">
-                <h2 className="workspace-card-title">Loan economy</h2>
-                <p className="workspace-card-copy">Loans sanctioned: {sanctionedLoans.length}</p>
-                <p className="workspace-card-copy">Amount sanctioned: {formatCurrency(sanctionedAmount)}</p>
-                <p className="workspace-card-copy">Amount repaid: {formatCurrency(repaidAmount)}</p>
-              </article>
-
-              <article className="workspace-card">
-                <h2 className="workspace-card-title">Transaction flow</h2>
-                <p className="workspace-card-copy">Today: {formatCurrency(txToday)}</p>
-                <p className="workspace-card-copy">Weekly: {formatCurrency(txWeekly)}</p>
-                <p className="workspace-card-copy">Monthly: {formatCurrency(txMonthly)}</p>
-                <p className="workspace-card-copy">All-time: {formatCurrency(txAllTime)}</p>
-              </article>
-            </section>
+            <AdminOverview
+              activeUsers={activeUsers}
+              totalUsers={totalUsers}
+              borrowersCount={borrowersCount}
+              lendersCount={lendersCount}
+              loanCount={sanctionedLoans.length}
+              sanctionedAmount={sanctionedAmount}
+              repaidAmount={repaidAmount}
+              txToday={txToday}
+              txWeekly={txWeekly}
+              txMonthly={txMonthly}
+              txAllTime={txAllTime}
+            />
 
             <section className="workspace-grid workspace-grid--full">
               <article className="workspace-card workspace-card--full">

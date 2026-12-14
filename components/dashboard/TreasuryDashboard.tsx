@@ -89,7 +89,7 @@ export function TreasuryDashboard() {
   const totalSigners = data?.multisig?.totalSigners ?? 5;
 
   return (
-    <div className="space-y-8 p-6 bg-surface text-fg rounded-2xl border border-border shadow-xl">
+    <div className="space-y-8 p-4 sm:p-6 bg-surface text-fg rounded-2xl border border-border shadow-card">
       {/* ── Header with 3-of-5 Badge ── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-6">
         <div>
@@ -99,16 +99,16 @@ export function TreasuryDashboard() {
             </div>
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="text-2xl font-bold text-fg tracking-tight">
+                <h2 className="font-display text-xl font-bold text-fg tracking-tight">
                   Protocol Multi-Signature Treasury
-                </h1>
+                </h2>
                 <span className="inline-flex items-center gap-1 px-3 py-1 bg-accent-soft text-accent border border-accent/30 rounded-full text-xs font-bold">
                   <Lock className="w-3.5 h-3.5" />
                   {threshold} of {totalSigners} Multi-Sig Security
                 </span>
               </div>
               <p className="text-sm text-fg-muted mt-0.5">
-                All platform treasury operations require 3 of 5 authorized admin signatures before execution.
+                All platform treasury operations require {threshold} of {totalSigners} authorized admin signatures before execution.
               </p>
             </div>
           </div>

@@ -10,15 +10,14 @@ export default function LenderDashboardLoading() {
   return (
     <WorkspaceFrame
       roleLabel="Lender Dashboard"
-      heading="Welcome back 👋"
-      description="Your lending overview at a glance. Use the navigation to fund loans or manage your pool investments."
+      heading="Lending overview"
+      description="Manage your positions, earnings and loan funding."
       email={null}
       userName={null}
       metrics={[
-        { label: "Total Deployed", value: "—" },
-        { label: "Net Earnings", value: "—" },
-        { label: "Active Positions", value: "—" },
-        { label: "P2P Funded", value: "—" },
+        { label: "Capital deployed", value: "—" },
+        { label: "Interest earned", value: "—" },
+        { label: "Active positions", value: "—" },
       ]}
       currentPath="/dashboard/lender"
       profilePath="/dashboard/lender/profile"

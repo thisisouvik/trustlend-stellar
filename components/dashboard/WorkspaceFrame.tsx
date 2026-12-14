@@ -1,12 +1,24 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   BookOpen,
+  ChartPie,
+  Percent,
+  Vault,
+  Search,
+  PanelLeft,
+  ArrowUpRight,
+  ShieldCheck,
+  TrendingUp,
+  BadgeDollarSign,
+  Layers,
+  CircleDollarSign,
+  Activity,
   Briefcase,
   ChevronRight,
   ClipboardList,
@@ -33,7 +45,9 @@ import { RpcWarningBanner } from "@/components/ui/RpcWarningBanner";
 import { StatCard } from "@/components/ui/stat-card";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/components/ui/cn";
-import { EASE_OUT, pageTransition } from "@/lib/motion";
+import { pageTransition } from "@/lib/motion";
+
+import "./workspace.css";
 
 interface WorkspaceLink {
   href: string;
@@ -71,6 +85,8 @@ interface WorkspaceFrameProps {
 /** Icon per nav destination, matched on the href/label so link lists stay plain data. */
 function iconFor(link: WorkspaceLink): LucideIcon {
   const key = `${link.href} ${link.label}`.toLowerCase();
+  if (/rates/.test(key)) return Percent;
+  if (/treasury/.test(key)) return Vault;
   if (/home|overview/.test(key)) return Home;
   if (/apply|loans/.test(key)) return Coins;
   if (/repay/.test(key)) return Wallet;
@@ -86,6 +102,26 @@ function iconFor(link: WorkspaceLink): LucideIcon {
   if (/kyc/.test(key)) return FileCheck2;
   if (/user/.test(key)) return Users;
   return ClipboardList;
+}
+
+const metricIcons: Record<string, LucideIcon> = {
+  "Trust score": ShieldCheck,
+  "Available credit": Wallet,
+  "Loan requests": ClipboardList,
+  "Active loans": Coins,
+  "Repayment rate": Percent,
+  "Capital deployed": ChartPie,
+  "Interest earned": TrendingUp,
+  "Active positions": Layers,
+  "Total users": Users,
+  "Total loans": BadgeDollarSign,
+  "High risk users": ShieldAlert,
+};
+
+function navGroup(href: string) {
+  if (/\/(profile|borrowing|referrals|tasks)$/.test(href)) return "Account";
+  if (/\/(kyc|security|rates|risk|activity|treasury|portfolio)$/.test(href)) return "Management";
+  return "Workspace";
 }
 
 export function WorkspaceFrame({
@@ -105,12 +141,18 @@ export function WorkspaceFrame({
   const pathname = usePathname();
   const router = useRouter();
   const reduce = useReducedMotion();
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   const resolvedPath = currentPath ?? pathname ?? links[0]?.href ?? "/dashboard";
   const resolvedProfilePath =
-    profilePath ?? links.find((item) => /profile|settings/i.test(item.label))?.href ?? links[0]?.href ?? "/dashboard";
+    profilePath ??
+    links.find((item) => /profile|settings/i.test(item.label))?.href ??
+    links[0]?.href ??
+    "/dashboard";
   const displayName = userName && userName.trim() !== "" ? userName.trim() : "User";
   const initials = displayName
     .split(/\s+/)
@@ -118,14 +160,46 @@ export function WorkspaceFrame({
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
 
-  // Close the mobile drawer on navigation.
   useEffect(() => {
-    setIsSidebarOpen(false);
-  }, [pathname]);
+    try {
+      setCollapsed(localStorage.getItem("trustlend-nav") === "compact");
+    } catch {
+      // The sidebar still works when browser storage is disabled.
+    }
+    function onKey(event: KeyboardEvent) {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key === "k" &&
+        !document.querySelector("dialog[open], [role=dialog]")
+      ) {
+        event.preventDefault();
+        search.current?.showModal();
+      }
+    }
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeDrawer = () => {
+      if (desktop.matches) drawer.current?.close();
+    };
+    desktop.addEventListener("change", closeDrawer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      desktop.removeEventListener("change", closeDrawer);
+    };
+  }, []);
 
   const normalizedLinks = links.filter((item, i, all) => all.findIndex((x) => x.href === item.href) === i);
+  const matches = normalizedLinks.filter((item) =>
+    item.label.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const current = normalizedLinks.find((item) => item.href === resolvedPath);
+  const role = roleLabel.includes("Admin") ? "Admin" : roleLabel.split(" ")[0];
+  const primary = normalizedLinks.find((item) =>
+    item.href.endsWith(role === "Borrower" ? "/loans" : role === "Lender" ? "/marketplace" : "/users"),
+  );
 
   const handleSignOut = async () => {
+    drawer.current?.close();
     setSigningOut(true);
     try {
       const { signOut } = await import("@/lib/auth/siws-client");
@@ -138,15 +212,22 @@ export function WorkspaceFrame({
   };
 
   const sidebar = (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-5 pb-4 pt-5">
+    <div
+      className="desk-sidebar"
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest("a")) drawer.current?.close();
+      }}
+    >
+      <div className="desk-brand">
         <Link href="/" className="flex items-center gap-2.5" aria-label="TrustLend home">
           <BrandMark />
-          <span className="font-display text-lg font-bold tracking-tight text-fg">TrustLend</span>
+          <span className="desk-label font-display text-[22px] font-extrabold tracking-tight text-fg">
+            TrustLend
+          </span>
         </Link>
         <button
           type="button"
-          onClick={() => setIsSidebarOpen(false)}
+          onClick={() => drawer.current?.close()}
           className="grid h-8 w-8 place-items-center rounded-md text-fg-muted hover:bg-surface-2 lg:hidden"
           aria-label="Close menu"
         >
@@ -154,41 +235,41 @@ export function WorkspaceFrame({
         </button>
       </div>
 
-      <p className="px-5 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-fg-subtle">{roleLabel}</p>
-
-      <nav className="flex flex-1 flex-col gap-0.5 px-3" aria-label={`${roleLabel} navigation`}>
-        {normalizedLinks.map((item) => {
-          const Icon = iconFor(item);
-          const active = resolvedPath === item.href;
+      <nav aria-label={role + " navigation"}>
+        {["Workspace", "Management", "Account"].map((group) => {
+          const items = normalizedLinks.filter((item) => navGroup(item.href) === group);
+          if (!items.length) return null;
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                active ? "text-primary-soft-fg" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
-              )}
-            >
-              {active && (
-                <motion.span
-                  layoutId="workspace-nav-active"
-                  transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 32 }}
-                  className="absolute inset-0 rounded-lg bg-primary-soft"
-                  aria-hidden="true"
-                />
-              )}
-              <Icon className="relative h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="relative truncate">{item.label}</span>
-              {active && <ChevronRight className="relative ml-auto h-3.5 w-3.5 opacity-60" aria-hidden="true" />}
-            </Link>
+            <div key={group} className="desk-group">
+              <p className="desk-label">{group}</p>
+              {items.map((item) => {
+                const Icon = iconFor(item);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-current={resolvedPath === item.href ? "page" : undefined}
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    <span className="desk-label">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
           );
         })}
       </nav>
 
       {showProfileAlert && profileSummary ? (
-        <section className="mx-3 mb-3 rounded-card border border-warning/30 bg-warning-soft/60 p-4" aria-live="polite">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-warning-soft-fg">Action required</p>
+        <section
+          className="desk-label mx-3 my-3 rounded-card border border-warning/30 bg-warning-soft/60 p-4"
+          aria-live="polite"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-warning-soft-fg">
+            Action required
+          </p>
           <p className="mt-1 font-display text-sm font-semibold text-fg">Profile &amp; KYC</p>
           <p className="mt-1 text-xs leading-relaxed text-fg-muted">{profileSummary.warningText}</p>
           <Progress
@@ -217,14 +298,14 @@ export function WorkspaceFrame({
         </section>
       ) : null}
 
-      <div className="border-t border-border p-3">
-        <div className="flex items-center gap-3 rounded-lg px-2 py-2">
+      <div className="desk-account border-t border-border p-3">
+        <div className="flex items-center gap-3 rounded-lg p-2">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft font-display text-xs font-bold text-primary-soft-fg">
             {initials || "U"}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="desk-label min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-fg">{displayName}</p>
-            <p className="truncate text-[11px] text-fg-subtle">{roleLabel}</p>
+            <p className="truncate text-[11px] text-fg-subtle">{role}</p>
           </div>
           <button
             type="button"
@@ -242,96 +323,140 @@ export function WorkspaceFrame({
   );
 
   return (
-    <div className="min-h-screen bg-bg text-fg">
-      {/* Mobile drawer */}
-      <AnimatePresence>
-        {isSidebarOpen && (
-          <>
-            <motion.div
-              className="fixed inset-0 z-40 bg-overlay lg:hidden"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsSidebarOpen(false)}
-              aria-hidden="true"
-            />
-            <motion.aside
-              className="fixed inset-y-0 left-0 z-50 w-72 border-r border-border bg-surface shadow-lg lg:hidden"
-              initial={{ x: -288 }}
-              animate={{ x: 0 }}
-              exit={{ x: -288 }}
-              transition={{ duration: 0.25, ease: EASE_OUT }}
-              aria-label="Dashboard sidebar"
-            >
-              {sidebar}
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
-
-      <div className="mx-auto flex w-full max-w-[1440px]">
-        {/* Desktop sidebar */}
-        <aside
-          className="sticky top-0 hidden h-screen w-64 shrink-0 border-r border-border bg-surface lg:block"
-          aria-label="Dashboard sidebar"
-        >
-          {sidebar}
-        </aside>
-
-        <div className="min-w-0 flex-1">
-          <RpcWarningBanner />
-          <header className="sticky top-0 z-30 border-b border-border/80 bg-bg/80 backdrop-blur-md">
-            <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-              <div className="flex min-w-0 items-center gap-3">
-                <button
-                  type="button"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-border bg-surface text-fg-muted hover:text-fg lg:hidden"
-                  onClick={() => setIsSidebarOpen(true)}
-                  aria-label="Open menu"
-                  aria-expanded={isSidebarOpen}
-                >
-                  <Menu className="h-4 w-4" />
-                </button>
-                <div className="min-w-0">
-                  <h1 className="truncate font-display text-lg font-bold tracking-tight sm:text-xl">{heading}</h1>
-                  <p className="hidden truncate text-xs text-fg-muted sm:block">{description}</p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2" aria-label="Dashboard controls">
-                {headerWidget ? <div className="hidden md:block">{headerWidget}</div> : null}
-                <ThemeToggle />
-                <NotificationWidget />
-              </div>
-            </div>
-          </header>
-
-          <main className="px-4 py-6 sm:px-6 lg:px-8">
-            {headerWidget ? <div className="mb-6 md:hidden">{headerWidget}</div> : null}
-
-            {metrics.length > 0 && (
-              <div
-                className={cn(
-                  "mb-6 grid gap-3 sm:gap-4",
-                  metrics.length >= 4 ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-1 sm:grid-cols-3",
-                )}
-              >
-                {metrics.map((metric, i) => (
-                  <StatCard key={metric.label} label={metric.label} value={metric.value} index={i} />
-                ))}
-              </div>
-            )}
-
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.section
-                key={pathname}
-                {...(reduce ? {} : pageTransition)}
-                className="workspace-content"
-              >
-                {children}
-              </motion.section>
-            </AnimatePresence>
-          </main>
+    <div className="capitalio-dashboard" data-compact={collapsed}>
+      <dialog
+        ref={drawer}
+        className="desk-drawer"
+        aria-label="Dashboard navigation"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) drawer.current?.close();
+        }}
+      >
+        {sidebar}
+      </dialog>
+      <dialog
+        ref={search}
+        className="desk-search"
+        aria-label="Find a page"
+        onClose={() => setQuery("")}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) search.current?.close();
+        }}
+      >
+        <div className="flex items-center gap-3 border-b border-border p-4">
+          <Search size={18} />
+          <input
+            autoFocus
+            className="min-w-0 flex-1"
+            placeholder="Find a page"
+            aria-label="Find a page"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && matches[0]) {
+                search.current?.close();
+                router.push(matches[0].href);
+              }
+            }}
+          />
+          <button aria-label="Close search" onClick={() => search.current?.close()}>
+            <X size={18} />
+          </button>
         </div>
+        <div className="p-2">
+          {matches.map((item) => {
+            const Icon = iconFor(item);
+            return (
+              <Link key={item.href} href={item.href} onClick={() => search.current?.close()}>
+                <Icon size={17} />
+                {item.label}
+              </Link>
+            );
+          })}
+          {!matches.length && <p className="p-4 text-sm text-fg-muted">No matching pages</p>}
+        </div>
+      </dialog>
+      <aside className="desk-rail" aria-label="Dashboard sidebar">
+        {sidebar}
+      </aside>
+      <div className="min-w-0 flex-1">
+        <RpcWarningBanner />
+        <header className="desk-top">
+          <button
+            className="desk-icon lg:hidden"
+            onClick={() => drawer.current?.showModal()}
+            aria-label="Open menu"
+          >
+            <Menu size={19} />
+          </button>
+          <button
+            className="desk-icon max-lg:hidden"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            onClick={() => {
+              setCollapsed(!collapsed);
+              try {
+                localStorage.setItem("trustlend-nav", collapsed ? "full" : "compact");
+              } catch {
+                // Keep the preference for this page only.
+              }
+            }}
+          >
+            <PanelLeft size={18} />
+          </button>
+          <Link className="text-sm font-semibold" href={normalizedLinks[0]?.href ?? "/dashboard"}>
+            {role}
+          </Link>
+          <ChevronRight size={15} className="text-fg-subtle max-sm:hidden" />
+          <span className="truncate text-sm text-fg-muted max-sm:hidden">{current?.label ?? heading}</span>
+          <button className="desk-find" onClick={() => search.current?.showModal()} aria-label="Search pages">
+            <Search size={16} />
+            <span className="max-md:hidden">Find a page</span>
+            <kbd className="max-md:hidden">Ctrl K</kbd>
+          </button>
+          <ThemeToggle />
+          <NotificationWidget />
+        </header>
+
+        <main className="desk-main">
+          <div className="desk-heading">
+            <div>
+              <h1 className="font-display">{heading}</h1>
+              <p>{description}</p>
+            </div>
+            {primary && normalizedLinks[0]?.href === resolvedPath && (
+              <Link href={primary.href} className="desk-primary">
+                {primary.label}
+                <ArrowUpRight size={16} />
+              </Link>
+            )}
+          </div>
+
+          {metrics.length > 0 && (
+            <div className={cn("desk-metrics", metrics.length === 3 && "desk-metrics-three")}>
+              {metrics.map((metric, i) => {
+                const Icon = metricIcons[metric.label] ?? (i ? Activity : CircleDollarSign);
+                return (
+                  <StatCard
+                    key={metric.label}
+                    label={metric.label}
+                    value={metric.value}
+                    index={i}
+                    icon={<Icon size={17} />}
+                    tone={metric.label === "High risk users" ? "danger" : i === 1 ? "accent" : "primary"}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {headerWidget && <div className="desk-wallet">{headerWidget}</div>}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.section key={pathname} {...(reduce ? {} : pageTransition)} className="workspace-content">
+              {children}
+            </motion.section>
+          </AnimatePresence>
+        </main>
       </div>
     </div>
   );

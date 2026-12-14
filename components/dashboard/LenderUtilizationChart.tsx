@@ -316,38 +316,44 @@ function SummaryStat({ label, value, color }: { label: string; value: string; co
  * utilization history with summary stats.
  */
 export function LenderUtilizationChart({
-  range = "30d",
+  range: initialRange = "30d",
   poolId = null,
 }: {
   range?: PerformanceRange;
   poolId?: string | null;
 }) {
+  const [retry, setRetry] = useState(0);
+  const [range, setRange] = useState<PerformanceRange>(initialRange);
   const [data, setData] = useState<PerformanceResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ range });
       if (poolId) params.set("poolId", poolId);
-      const res = await fetch(`/api/pools/performance?${params.toString()}`);
+      const res = await fetch(`/api/pools/performance?${params.toString()}`, { signal });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Could not load pool utilization.");
+      if (signal?.aborted) return;
       setData(body as PerformanceResponse);
     } catch (err) {
+      if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   }, [range, poolId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load, retry]);
 
-  const days = data?.days ?? Number.parseInt(range, 10);
+  const days = Number.parseInt(range, 10);
   const isEmpty = !!data && data.points.every((p) => p.totalLiquidity === 0 && p.borrowed === 0);
 
   return (
@@ -355,9 +361,18 @@ export function LenderUtilizationChart({
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem", marginBottom: "1rem" }}>
         <div>
           <h2 className="workspace-card-title" style={{ margin: 0 }}>Pool Utilization</h2>
-          <p className="workspace-card-copy" style={{ margin: "0.2rem 0 0", fontSize: "0.82rem", opacity: 0.65 }}>
+          <p className="workspace-card-copy" style={{ margin: "0.2rem 0 0", fontSize: "0.82rem" }}>
             Borrowed share of pool capacity, last {days} days{poolId ? "" : " · all pools"}
           </p>
+        </div>
+        <div className="flex gap-1 rounded-full bg-surface-2 p-1" role="group" aria-label="Utilization period">
+          {(["7d", "30d", "90d"] as const).map(period => (
+            <button key={period} type="button" aria-pressed={range === period}
+              className="cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold text-fg-muted aria-pressed:bg-surface aria-pressed:text-primary aria-pressed:shadow-sm"
+              onClick={() => { if (period !== range) { setIsLoading(true); setRange(period); } }}>
+              {period}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -366,7 +381,7 @@ export function LenderUtilizationChart({
       ) : error ? (
         <div role="alert" style={{ padding: "1.5rem 0", textAlign: "center" }}>
           <p className="workspace-card-copy" style={{ marginBottom: "0.75rem" }}>{error}</p>
-          <button type="button" className="workspace-button" onClick={() => void load()}>
+          <button type="button" className="workspace-button" onClick={() => setRetry(n => n + 1)}>
             Retry
           </button>
         </div>

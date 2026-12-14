@@ -15,7 +15,7 @@ import { getProfile } from "@/lib/db/queries";
 import { ledgerToRow, poolToRow, positionToRow } from "@/lib/db/rows";
 import { ledgerTransactions, lendingPools, poolPositions } from "@/lib/db/schema";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
-import { formatTokenBalance, formatCurrency, formatXlmPrecise } from "@/lib/utils/formatting";
+import { formatCurrency, formatXlmPrecise } from "@/lib/utils/formatting";
 import {
   isLikelyTxHash,
   buildStellarTxVerificationUrl,
@@ -402,10 +402,10 @@ export default async function LenderPoolsPage() {
                         </td>
                         <td>{(Number(pool.apr_bps ?? 0) / 100).toFixed(2)}%</td>
                         <td>
-                          {formatTokenBalance(Number(pool.total_liquidity ?? 0))}
+                          {formatCurrency(Number(pool.total_liquidity ?? 0))}
                         </td>
                         <td>
-                          {formatTokenBalance(Number(pool.available_liquidity ?? 0))}
+                          {formatCurrency(Number(pool.available_liquidity ?? 0))}
                         </td>
                         <td
                           style={{
@@ -414,7 +414,7 @@ export default async function LenderPoolsPage() {
                           }}
                         >
                           {myPos
-                            ? `${formatTokenBalance(Number(myPos.principal_amount ?? 0))} ✅`
+                            ? `${formatCurrency(Number(myPos.principal_amount ?? 0))} ✅`
                             : "—"}
                         </td>
                       </tr>

@@ -64,6 +64,7 @@ export default async function AdminLoansPage() {
           inLoansOrPools={sanctionedAmount}
           pending={paidAmount}
           inLoansLabel="Sanctioned"
+          pendingLabel="Repaid"
           compact
         />
       )}

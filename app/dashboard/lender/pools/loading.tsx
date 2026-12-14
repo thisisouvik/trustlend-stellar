@@ -19,10 +19,9 @@ export default function LenderPoolsLoading() {
       email={null}
       userName={null}
       metrics={[
-        { label: "Total Deployed", value: "—" },
-        { label: "Interest Earned", value: "—" },
-        { label: "Active Positions", value: "—" },
-        { label: "P2P Funded", value: "—" },
+        { label: "Capital deployed", value: "—" },
+        { label: "Interest earned", value: "—" },
+        { label: "Active positions", value: "—" },
       ]}
       currentPath="/dashboard/lender/pools"
       profilePath="/dashboard/lender/profile"

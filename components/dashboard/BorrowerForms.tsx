@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { formatTokenBalance } from "@/lib/utils/formatting";
+import { formatCurrency } from "@/lib/utils/formatting";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { TermTooltip } from "@/components/ui/TermTooltip";
 import { FundingProgressBar } from "@/components/ui/FundingProgressBar";
@@ -947,7 +947,7 @@ export function BorrowerForms({
                       color: "var(--primary)",
                     }}
                   >
-                    {formatTokenBalance(Number(loan.principal_amount ?? 0))}
+                    {formatCurrency(Number(loan.principal_amount ?? 0))}
                   </p>
                   <p
                     style={{
@@ -991,7 +991,7 @@ export function BorrowerForms({
               Loan #{String(selectedRepaymentLoan.id).slice(0, 8)}
             </p>
             <p className="workspace-card-copy">
-              Still owe: {formatTokenBalance(dueAmount)}
+              Still owe: {formatCurrency(dueAmount)}
             </p>
             <p className="workspace-card-copy">
               Next due:{" "}

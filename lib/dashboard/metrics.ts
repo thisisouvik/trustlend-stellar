@@ -1,3 +1,4 @@
+import { formatCurrency } from "@/lib/utils/formatting";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { ledgerTransactions, loans, poolPositions, profiles, reputationEvents } from "@/lib/db/schema";
@@ -24,13 +25,6 @@ export interface AdminDashboardMetrics {
   highRiskUsers: number;
 }
 
-function toCurrency(valueInStroops: number): string {
-  const adjustedValue = valueInStroops / 10000000;
-  return `${new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 0,
-  }).format(adjustedValue)} XLM`;
-}
-
 function toPercentage(value: number): string {
   return `${value.toFixed(1)}%`;
 }
@@ -38,7 +32,7 @@ function toPercentage(value: number): string {
 export function presentBorrowerMetrics(metrics: BorrowerDashboardMetrics) {
   return [
     { label: "Trust score", value: String(metrics.reputationScore) },
-    { label: "Available credit", value: toCurrency(metrics.availableCredit) },
+    { label: "Available credit", value: formatCurrency(metrics.availableCredit) },
     metrics.pendingLoans > 0
       ? { label: "Loan requests", value: String(metrics.pendingLoans) }
       : { label: "Active loans", value: String(metrics.activeLoans) },
@@ -48,8 +42,8 @@ export function presentBorrowerMetrics(metrics: BorrowerDashboardMetrics) {
 
 export function presentLenderMetrics(metrics: LenderDashboardMetrics) {
   return [
-    { label: "Capital deployed", value: toCurrency(metrics.deployedCapital) },
-    { label: "Interest earned", value: toCurrency(metrics.totalEarnings) },
+    { label: "Capital deployed", value: formatCurrency(metrics.deployedCapital) },
+    { label: "Interest earned", value: formatCurrency(metrics.totalEarnings) },
     { label: "Active positions", value: String(metrics.activePositions) },
   ];
 }

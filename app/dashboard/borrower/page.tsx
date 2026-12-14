@@ -1,3 +1,5 @@
+import { VerificationCard } from "@/components/dashboard/VerificationCard";
+import { CircleAlert } from "lucide-react";
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { WalletCard } from "@/components/dashboard/WalletCard";
 import { Badge } from "@/components/ui/Badge";
@@ -18,6 +20,7 @@ import { getFundingProgress } from "@/lib/loans/funding";
 import { HealthFactorGauge } from "@/components/dashboard/HealthFactorGauge";
 import {
   ASSUMED_COLLATERAL_RATIO,
+  STROOPS_PER_XLM,
   computeHealthFactorValuation,
   fetchDashboardPrice,
 } from "@/lib/dashboard/collateral-pricing";
@@ -103,8 +106,8 @@ export default async function BorrowerDashboardPage() {
   const REPAYABLE_STATUSES = ["active", "funded", "approved"];
   const activeLoans  = normalizedLoans.filter((l) => REPAYABLE_STATUSES.includes(String(l.effectiveStatus)));
   const pendingLoans = normalizedLoans.filter((l) => String(l.effectiveStatus) === "requested");
-  const inLoansXlm   = activeLoans.reduce((sum, l) => sum + Math.max(0, Number(l.principal_amount ?? 0) - Number(l.repaid_amount ?? 0)), 0) / 10000000;
-  const pendingXlm   = pendingLoans.reduce((sum, l) => sum + Number(l.principal_amount ?? 0), 0) / 10000000;
+  const inLoansXlm   = activeLoans.reduce((sum, l) => sum + Math.max(0, Number(l.principal_amount ?? 0) - Number(l.repaid_amount ?? 0)), 0);
+  const pendingXlm   = pendingLoans.reduce((sum, l) => sum + Number(l.principal_amount ?? 0), 0);
 
   const repayableLoan = activeLoans[0] ?? null;
   const dueAmount = repayableLoan
@@ -124,9 +127,8 @@ export default async function BorrowerDashboardPage() {
     showHealthFactor,
     collateralIsAssumed,
   } = computeHealthFactorValuation({
-    outstandingStroops: activeLoans.map(
-      (l) => Number(l.principal_amount ?? 0) - Number(l.repaid_amount ?? 0),
-    ),
+    // The loan records use XLM. Only the valuation helper expects stroops.
+    outstandingStroops: [Math.round(inLoansXlm * STROOPS_PER_XLM)],
     price: xlmPrice,
   });
 
@@ -140,8 +142,8 @@ export default async function BorrowerDashboardPage() {
   return (
     <WorkspaceFrame
       roleLabel="Borrower Dashboard"
-      heading="My Dashboard"
-      description="Your active loans, verification status, and quick actions — all in one place."
+      heading="Borrowing overview"
+      description="Track your credit, verification and repayments."
       email={user.email ?? null}
       userName={String(user.fullName ?? profile?.full_name ?? "")}
       metrics={presentBorrowerMetrics(metrics)}
@@ -177,7 +179,7 @@ export default async function BorrowerDashboardPage() {
         {/* ── Wallet Alert Banner ── */}
         {!walletAddress && (
           <div className="borrower-wallet-alert">
-            <span className="borrower-wallet-alert__icon">⚠️</span>
+            <CircleAlert size={20} aria-hidden="true" />
             <div className="borrower-wallet-alert__body">
               <p className="borrower-wallet-alert__title">Connect Your Stellar Wallet</p>
               <p className="borrower-wallet-alert__copy">
@@ -192,48 +194,7 @@ export default async function BorrowerDashboardPage() {
         )}
 
         {/* ── Verification Status Strip ── */}
-        <div className="borrower-verify-card">
-          <div className="borrower-verify-header">
-            <h2 className="borrower-verify-title">Verification Status</h2>
-            <span
-              className={`borrower-verify-pct ${
-                verificationProgress === 100
-                  ? "borrower-verify-pct--done"
-                  : "borrower-verify-pct--pending"
-              }`}
-            >
-              {verificationProgress}% Complete
-            </span>
-          </div>
-
-          <div className="borrower-verify-track" role="progressbar"
-               aria-valuenow={verificationProgress} aria-valuemin={0} aria-valuemax={100}
-               aria-label={`Profile ${verificationProgress}% complete`}>
-            <div
-              className="borrower-verify-fill"
-              style={{ width: `${verificationProgress}%` }}
-            />
-          </div>
-
-          <div className="borrower-verify-chips">
-            {verificationItems.map((item) => (
-              <span
-                key={item.label}
-                className={`borrower-verify-chip ${
-                  item.done ? "borrower-verify-chip--done" : "borrower-verify-chip--pending"
-                }`}
-              >
-                {item.done ? "✓" : "○"} {item.label}
-              </span>
-            ))}
-          </div>
-
-          {!profileComplete && (
-            <a href="/dashboard/borrower/profile" className="borrower-verify-cta">
-              Complete Profile →
-            </a>
-          )}
-        </div>
+        <VerificationCard verificationProgress={verificationProgress} verificationItems={verificationItems} />
 
         {/* ── Health Factor Gauge ── */}
         {showHealthFactor && (
@@ -270,15 +231,15 @@ export default async function BorrowerDashboardPage() {
 
         {/* ── Loan Cards ── */}
         {normalizedLoans.length > 0 && (
-          <div className="borrower-loan-section">
-            <div className="borrower-loan-section__header">
-              <h2 className="borrower-loan-section__title">Your Loans</h2>
-              <a href="/dashboard/borrower/history" className="borrower-loan-section__link">
+          <div className="workspace-card">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="workspace-card-title">Your Loans</h2>
+              <a href="/dashboard/borrower/history" className="workspace-nav-link">
                 View full history →
               </a>
             </div>
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+            <div className="workspace-table-wrap">
+              <table className="workspace-table">
                 <thead>
                   <tr style={{ borderBottom: "1px solid var(--surface-2)" }}>
                     {([
@@ -291,7 +252,7 @@ export default async function BorrowerDashboardPage() {
                       { label: "Receipt" },
                       { label: "Action" },
                     ] as Array<{ label: string; term?: GlossaryTermKey }>).map(({ label, term }) => (
-                      <th key={label} style={{ textAlign: "left", padding: "0.6rem 0.75rem", fontSize: "0.72rem", fontWeight: 700, color: "var(--fg-subtle)", textTransform: "uppercase", letterSpacing: "0.05em", whiteSpace: "nowrap" }}>
+                      <th key={label} className="whitespace-nowrap">
                         {term ? (
                           <span className="term-tooltip">
                             {label}
@@ -335,11 +296,11 @@ export default async function BorrowerDashboardPage() {
                           {hasTx ? (
                             <a href={buildStellarTxVerificationUrl(txHash)} target="_blank" rel="noreferrer"
                               style={{ fontSize: "0.78rem", color: "var(--accent)", fontWeight: 600, whiteSpace: "nowrap" }}>
-                              ✅ Verify ↗
+                              Verify ↗
                             </a>
                           ) : (
                             <span style={{ fontSize: "0.75rem", opacity: 0.4, whiteSpace: "nowrap" }}>
-                              {status === "requested" || status === "approved" ? "⏳ Pending" : status === "funded" ? "✅ Recorded" : "—"}
+                              {status === "requested" || status === "approved" ? "Pending" : status === "funded" ? "Recorded" : "—"}
                             </span>
                           )}
                         </td>

@@ -29,6 +29,18 @@ const ADVISORIES: Advisory[] = [
     id: "GHSA-83f7-4hh3-vchq",
     patched: ["3.0.6", "4.1.1"],
   },
+  {
+    // Windows command/argument injection (Dependabot #179, #180, #181).
+    pkg: "cross-spawn",
+    id: "GHSA-w3gc-668g-rf8f",
+    patched: ["7.1.1"],
+  },
+  {
+    // Memory exhaustion DoS via unbounded automatic pong responses (#177, #178).
+    pkg: "ws",
+    id: "GHSA-37g9-w4hg-h9qr",
+    patched: ["7.5.14", "8.23.0"],
+  },
 ];
 
 const root = path.resolve(__dirname, "../..");

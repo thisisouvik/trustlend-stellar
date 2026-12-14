@@ -1,0 +1,49 @@
+/* The coin travels between the two wallet centers in the 320-unit diagram. */
+.transfer {
+  position: absolute;
+  inset: 50% 1rem auto;
+  perspective: 600px;
+}
+.transfer-coin {
+  width: 12%;
+  aspect-ratio: 1;
+  position: absolute;
+  left: 80.625%;
+  transform: translate(-50%, -50%) rotateY(25deg);
+  transform-style: preserve-3d;
+}
+.transfer-coin span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  color: #4b29da;
+  background: linear-gradient(125deg, #9973ff, #4429b2 60%, #947bff);
+}
+.transfer-coin span:is(:first-child, :last-child) {
+  background: linear-gradient(135deg, white, #afa0ff);
+  border: 2px solid #7355eb;
+  padding: 10%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .transfer-coin { animation: fund 3s ease-in-out infinite; }
+  .transfer[data-running="false"] .transfer-coin { animation-play-state: paused; }
+}
+@keyframes fund {
+  0%, 12% { left: 19.375%; transform: translate(-50%, -50%) rotateY(25deg); }
+  48% { transform: translate(-50%, -145%) translateZ(60px) rotateY(380deg); }
+  84%, 100% { left: 80.625%; transform: translate(-50%, -50%) rotateY(745deg); }
+  0%, 100% { opacity: 0; }
+  10%, 90% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .walk-progress {
+    animation-name: walkthrough;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+  }
+}
+@keyframes walkthrough {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}

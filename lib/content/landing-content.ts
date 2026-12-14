@@ -17,21 +17,18 @@ import type {
 const REPO_URL = "https://github.com/thisisouvik/trustlend-stellar";
 
 export const navItems: NavItem[] = [
-  { label: "Home", href: "#home" },
-  { label: "Introduce", href: "#introduce" },
   { label: "How it works", href: "#how-it-works" },
-  { label: "Journey", href: "#journey" },
-  { label: "P2P", href: "#p2p" },
   { label: "Security", href: "#security" },
   { label: "FAQ", href: "#faq" },
+  { label: "Borrowing guide", href: "/docs/borrowing" },
 ];
 
 export const heroContent: HeroContent = {
-  eyebrow: "Reputation-based micro-lending on Stellar",
-  titleMain: "Credit built on behavior,",
-  titleAccent: "not collateral.",
+  eyebrow: "Built on Stellar",
+  titleMain: "Credit built on",
+  titleAccent: "reputation.",
   description:
-    "TrustLend connects borrowers and lenders through an on-chain trust score. Sign in with your Stellar wallet, build reputation with every repayment, and unlock fair capital without paperwork.",
+    "Borrow based on your repayment history or fund loans directly. TrustLend connects borrowers and lenders on Stellar.",
 };
 
 export const metrics: MetricItem[] = [
@@ -121,7 +118,7 @@ export const faqItems: FaqItem[] = [
   {
     question: "What is TrustLend?",
     answer:
-      "TrustLend is a reputation-based micro-lending platform where creditworthiness is driven by real financial behavior, not collateral or paid tasks.",
+      "TrustLend connects borrowers with lenders on Stellar. Borrowers can review loan terms and track their repayment history. Lenders can fund requests or contribute to pools.",
   },
   {
     question: "Do I need to create an account with email and password?",
@@ -134,9 +131,9 @@ export const faqItems: FaqItem[] = [
       "The score primarily reflects repayment history, lending activity, transaction consistency, and verified external financial signals.",
   },
   {
-    question: "How does TrustLend differ from typical DAO lending platforms?",
+    question: "Do loans require collateral?",
     answer:
-      "Most DAO platforms rely on collateral-heavy crypto-native flows. TrustLend is built for real-world freelancers and unbanked users using behavior-based trust.",
+      "Some loans require collateral. Review the terms and the borrowing guide before signing to understand when collateral may be liquidated.",
   },
   {
     question: "Can lenders monitor risk transparently?",
@@ -145,14 +142,7 @@ export const faqItems: FaqItem[] = [
   },
 ];
 
-export const footerLinks: FooterLink[] = [
-  { label: "Introduce", href: "#introduce" },
-  { label: "Journey", href: "#journey" },
-  { label: "P2P", href: "#p2p" },
-  { label: "FAQ", href: "#faq" },
-  { label: "Security", href: "#security" },
-  { label: "Borrowing Guide", href: "/docs/borrowing" },
-];
+export const footerLinks: FooterLink[] = navItems;
 
 export const howItWorksSteps: HowItWorksStep[] = [
   {
@@ -160,7 +150,7 @@ export const howItWorksSteps: HowItWorksStep[] = [
     caption: "Connect",
     title: "Sign in with your Stellar wallet",
     description:
-      "Authenticate by signing a SEP-10 challenge with Varial, xBull, Albedo, or any mobile wallet over WalletConnect. No password, and TrustLend never holds your keys.",
+      "Choose Borrower and approve the sign-in message in your wallet. You keep control of your keys.",
     visual: "wallet",
   },
   {
@@ -168,7 +158,7 @@ export const howItWorksSteps: HowItWorksStep[] = [
     caption: "Build trust",
     title: "Earn an on-chain reputation score",
     description:
-      "Repayment history, lending activity, and account age are scored by the borrower_reputation contract. The inputs and the maths are public, so your score is auditable rather than opaque.",
+      "Check your starting score in the dashboard. The open-source reputation contract tracks activity such as repayments.",
     visual: "reputation",
   },
   {
@@ -176,15 +166,15 @@ export const howItWorksSteps: HowItWorksStep[] = [
     caption: "Get funded",
     title: "Borrow from a transparent pool",
     description:
-      "Your score sets your limit and rate. Lender capital is released by the escrow contract, so funds move under contract rules instead of trusting a counterparty.",
+      "Review the amount, rate, repayment date and any collateral requirements before signing your loan request.",
     visual: "funding",
   },
   {
     id: "repayment",
     caption: "Grow",
-    title: "Repay and unlock more credit",
+    title: "Repay and build your history",
     description:
-      "Each on-time repayment settles the escrow and raises your score, which widens your limit and lowers your rate on the next loan.",
+      "Track the balance in your dashboard and approve repayments in your wallet. On-time repayments can help build your reputation.",
     visual: "repayment",
   },
 ];

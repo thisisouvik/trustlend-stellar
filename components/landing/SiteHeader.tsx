@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BrandMark } from "@/components/ui/BrandMark";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { Menu, X } from "lucide-react";
 import type { NavItem } from "@/types/landing";
-import { BrandMark } from "@/components/ui/BrandMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -29,57 +29,50 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
 
   const cta = isAuthenticated
     ? { href: "/dashboard", label: "Open dashboard" }
-    : { href: "/auth", label: "Sign in with wallet" };
+    : { href: "/auth", label: "Get started" };
 
   return (
-    <header
+    <motion.header
+      onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
       className={cn(
-        "sticky top-0 z-40 border-b transition-colors duration-200",
-        scrolled ? "border-border bg-bg/95 backdrop-blur-md" : "border-border/50 bg-bg/80 backdrop-blur-sm",
+        "sticky top-0 z-40 border-b transition-colors duration-300",
+        scrolled ? "border-border bg-surface/90 backdrop-blur-md" : "border-border/70 bg-surface",
       )}
+      initial={false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, ease: EASE_OUT }}
     >
-      <div className="crypto-container flex h-16 items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-3" aria-label="TrustLend home">
-          <BrandMark />
-          <span className="leading-tight">
-            <strong className="block font-display text-base font-bold tracking-[-0.02em] text-fg">
-              TrustLend
-            </strong>
-            <small className="hidden font-mono text-[11px] text-fg-subtle sm:block">
-              Soroban Credit Ledger
-            </small>
-          </span>
+      <div className="crypto-container flex h-[76px] items-center justify-between gap-2">
+        <Link href="/" className="flex items-center gap-1.5" aria-label="TrustLend home">
+          <BrandMark className="max-sm:size-7" />
+          <strong className="block font-display text-lg sm:text-[22px] font-extrabold tracking-tight text-fg">TrustLend</strong>
         </Link>
 
-        <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary">
+        <nav className="hidden items-center gap-3 lg:flex" aria-label="Primary">
           {items.map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className="rounded-md px-3 py-1.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="rounded-full px-3 py-1.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               {item.label}
             </a>
           ))}
         </nav>
 
-        <div className="flex items-center gap-2.5">
-          <span className="hidden items-center gap-1.5 rounded-sm border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-fg-muted xl:inline-flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-            Stellar Testnet
-          </span>
-          <ThemeToggle className="hidden sm:inline-flex" />
-          <Link href={cta.href} className={cn(buttonClasses({ size: "sm" }), "hidden sm:inline-flex")}>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Link href={cta.href} className={cn(buttonClasses({ size: "md" }), "max-sm:hidden")}>
             {cta.label}
           </Link>
           <button
             type="button"
-            className="grid h-9 w-9 cursor-pointer place-items-center rounded-md border border-border bg-surface text-fg-muted transition-colors hover:border-border-strong hover:text-fg lg:hidden"
+            className="grid h-9 w-9 place-items-center rounded-md border border-border bg-surface text-fg-muted lg:hidden"
             onClick={() => setOpen((v) => !v)}
-            aria-label={open ? "Close navigation menu" : "Open navigation menu"}
+            aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
           >
-            {open ? <X className="h-4 w-4" aria-hidden="true" /> : <Menu className="h-4 w-4" aria-hidden="true" />}
+            {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
         </div>
       </div>
@@ -92,7 +85,7 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2, ease: EASE_OUT }}
+            transition={{ duration: 0.22, ease: EASE_OUT }}
           >
             <div className="crypto-container flex flex-col gap-1 py-3">
               {items.map((item) => (
@@ -100,21 +93,22 @@ export function SiteHeader({ items, isAuthenticated = false }: SiteHeaderProps) 
                   key={item.href}
                   href={item.href}
                   onClick={() => setOpen(false)}
-                  className="rounded-md px-3 py-2.5 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                  className="rounded-lg px-3 py-2.5 text-sm font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
                 >
                   {item.label}
                 </a>
               ))}
               <div className="mt-2 flex items-center justify-between gap-3 border-t border-border pt-3">
-                <ThemeToggle />
-                <Link href={cta.href} className={buttonClasses({ size: "sm" })} onClick={() => setOpen(false)}>
+
+                <Link href={cta.href} className={buttonClasses({ size: "md" })} onClick={() => setOpen(false)}>
                   {cta.label}
                 </Link>
+
               </div>
             </div>
           </motion.nav>
         )}
       </AnimatePresence>
-    </header>
+    </motion.header>
   );
 }

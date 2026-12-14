@@ -1,35 +1,32 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ToastProvider } from "@/components/ui/ToastContext";
 
-const ibmPlexSans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-ibm-plex",
-  display: "swap",
+const inter = localFont({
+  src: "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  variable: "--font-inter",
+  weight: "100 900",
 });
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-space-grotesk",
-  display: "swap",
+const jakarta = localFont({
+  src: "../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
+  variable: "--font-jakarta",
+  weight: "200 800",
 });
 
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const jetbrains = localFont({
+  src: "../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
   variable: "--font-jetbrains",
-  display: "swap",
+  weight: "100 800",
 });
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
   title: "TrustLend — Reputation-Based Micro-Lending for Everyone",
   description:
-    "TrustLend is a decentralized micro-lending marketplace that empowers unbanked gig workers and freelancers in emerging markets to access credit based on real financial behavior — not collateral or credit history.",
+    "Borrow and fund peer-to-peer loans on Stellar. Explore repayment history, lending pools and open-source contracts.",
   keywords: [
     "TrustLend",
     "micro-lending",
@@ -43,16 +40,16 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "TrustLend" }],
   icons: {
-    icon: "/logo.png",
-    shortcut: "/logo.png",
+    icon: "/mark.svg",
+    shortcut: "/mark.svg",
     apple: "/logo.png",
   },
   openGraph: {
     title: "TrustLend — Reputation-Based Micro-Lending",
     description:
-      "Access credit based on real financial behavior. 1.7 billion unbanked adults deserve better.",
+      "Explore reputation-based loans and lending pools on Stellar.",
     type: "website",
-    images: [{ url: "/logo.png", width: 512, height: 512, alt: "TrustLend Logo" }],
+    images: [{ url: "/assets/stellar.png", alt: "Stellar coin on glass layers" }],
   },
 };
 
@@ -77,10 +74,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full" data-scroll-behavior="smooth" suppressHydrationWarning>
-      <body className={`${ibmPlexSans.variable} ${spaceGrotesk.variable} ${jetbrains.variable} flex min-h-full flex-col bg-bg font-sans text-fg antialiased`}>
+      <body className={`${inter.variable} ${jakarta.variable} ${jetbrains.variable} flex min-h-full flex-col bg-bg font-sans text-fg antialiased`}>
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme="light"
           enableSystem
           storageKey="trustlend-theme"
           disableTransitionOnChange

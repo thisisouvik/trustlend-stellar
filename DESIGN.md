@@ -1,8 +1,22 @@
 ---
-version: alpha
-name: TrustLend Sovereign Credit System
-description: High-conviction Swiss-industrial financial design system for TrustLend's reputation-backed DeFi credit and multi-chain liquidity protocol.
+version: 2
+name: TrustLend
+description: Visual and interaction guidelines for the Stellar lending app.
 ---
+
+# TrustLend interface
+
+Use [the theme tokens](app/theme.css) for colors, radii and shadows. The light theme opens on white with indigo actions. Dark mode uses navy surfaces and lighter indigo. Keep the saved theme across the landing page, wallet flow, guide and dashboard.
+
+- Use Plus Jakarta Sans for headings, Inter for reading and JetBrains Mono for technical values. The app bundles these fonts locally.
+- Use the layered mark for navigation. The homepage illustration shows a sample trust score and repayment. Keep examples separate from account data and platform metrics.
+- Give borrowers and lenders separate entry points. A selection sets the initial role for a new wallet. Existing wallets retain their stored role.
+- Keep the walkthrough operable with the keyboard. The active progress bar controls the six-second advance. Pause it off screen, after manual selection and when visitors request reduced motion.
+- Check mobile, tablet and desktop layouts in both themes. Run the landing checks with `npx playwright test e2e/landing.spec.ts`.
+
+## Archived design proposal
+
+The following Obsidian Vault specification records an earlier direction. Use the guidelines above and the implemented theme for current work.
 
 # 1. Overview
 

@@ -4,7 +4,6 @@ interface BrandMarkProps {
   className?: string;
 }
 
-/** Architectural interlocking hexagon + ledger bar mark aligned with hero monolith. */
 export function BrandMark({ className }: BrandMarkProps) {
   return (
     <svg
@@ -13,32 +12,9 @@ export function BrandMark({ className }: BrandMarkProps) {
       aria-hidden="true"
       className={cn("h-9 w-9 shrink-0", className)}
     >
-      <rect
-        x="1"
-        y="1"
-        width="34"
-        height="34"
-        rx="6"
-        className="fill-surface-2 stroke-border-strong"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M18 6.5L27.5 12V24L18 29.5L8.5 24V12L18 6.5Z"
-        className="stroke-primary"
-        strokeWidth="2"
-        strokeLinejoin="miter"
-      />
-      <path
-        d="M18 11.2L23.5 14.4V21.6L18 24.8L12.5 21.6V14.4L18 11.2Z"
-        className="fill-primary/15 stroke-accent"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M15 16.5H21M18 16.5V22"
-        className="stroke-fg"
-        strokeWidth="2"
-        strokeLinecap="square"
-      />
+      <path fill="#6345ef" d="M18 1 35 10 18 19 1 10Z" />
+      <path fill="#967afa" d="m1 15 17 9 17-9v6L18 30 1 21Z" />
+      <path fill="#5031ce" d="m1 24 17 9 17-9v3L18 36 1 27Z" />
     </svg>
   );
 }

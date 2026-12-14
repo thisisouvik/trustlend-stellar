@@ -4,7 +4,7 @@ import { ReferralCodeStash } from "@/components/auth/ReferralCodeStash";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Sign in — TrustLend",
+  title: "Sign in | TrustLend",
   description: "Sign in or create your TrustLend account as a borrower or lender.",
 };
 

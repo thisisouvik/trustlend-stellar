@@ -28,11 +28,10 @@ export function FocusTrap({ children, active = true, initialFocusRef }: FocusTra
 
     // Focus the initial element or the first focusable element
     const focusableSelector =
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+      ':is(button, [href], input, select, textarea, [tabindex]):not(:disabled):not([tabindex="-1"])';
 
     const focusableElements = containerRef.current?.querySelectorAll<HTMLElement>(focusableSelector);
     const firstFocusable = focusableElements?.[0];
-    const lastFocusable = focusableElements?.[focusableElements.length - 1];
 
     // Move focus to initial focus ref or first focusable element
     if (initialFocusRef?.current) {
@@ -87,7 +86,7 @@ export function FocusTrap({ children, active = true, initialFocusRef }: FocusTra
  */
 export function getFirstFocusable(container: Element): HTMLElement | null {
   const focusableSelector =
-    'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+    ':is(button, [href], input, select, textarea, [tabindex]):not(:disabled):not([tabindex="-1"])';
   const focusable = container.querySelectorAll<HTMLElement>(focusableSelector);
   return focusable[0] || null;
 }
@@ -97,7 +96,7 @@ export function getFirstFocusable(container: Element): HTMLElement | null {
  */
 export function getLastFocusable(container: Element): HTMLElement | null {
   const focusableSelector =
-    'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+    ':is(button, [href], input, select, textarea, [tabindex]):not(:disabled):not([tabindex="-1"])';
   const focusable = container.querySelectorAll<HTMLElement>(focusableSelector);
   return focusable[focusable.length - 1] || null;
 }

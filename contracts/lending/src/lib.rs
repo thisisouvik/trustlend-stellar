@@ -260,6 +260,18 @@ pub enum DataKey {
     RateSwitchCooldown(u32),
     /// Uncollected accrued platform fees for Treasury collection
     UncollectedFees,
+    /// Aggregate liabilities backed by the pooled balance, per collateral asset.
+    TotalCollateral(Address),
+    /// Cumulative fee already recognised for a loan's settled interest.
+    LoanAccruedFee(u32),
+    /// Interest used to price the scheduled fee, unaffected by later rate changes.
+    LoanFeeInterest(u32),
+    FeeAccountingReady,
+    FeeMigrationCursor,
+    FeeMigrationEnd,
+    LegacyUncollectedFees,
+    /// Upgraded vaults conservatively reserve balances for unindexed depositors.
+    LegacyCollateralReserve,
     // ── Multi-asset collateral vault ──────────────────────────────────────
     /// Per-asset collateral configuration (stored in instance).
     CollateralConfig(Address),
@@ -297,6 +309,8 @@ const DEFAULT_PLATFORM_FEE_BPS: u32 = 100;
 /// Safety ceiling: the fee can never exceed 10 % of interest (1000 bps),
 /// even via a passed proposal.
 const MAX_PLATFORM_FEE_BPS: u32 = 1000;
+/// Cap storage work per administrative migration transaction.
+const MAX_FEE_MIGRATION_BATCH: u32 = 50;
 
 /// Default flash-loan fee = 0.09 % of the borrowed amount (9 bps) — in line
 /// with common DeFi flash-loan pricing.
@@ -352,6 +366,7 @@ impl LendingContract {
     pub fn __constructor(env: Env, admin: Address) {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::LoanCount, &0u32);
+        env.storage().instance().set(&DataKey::FeeAccountingReady, &true);
         // Whitelist XLM as default collateral asset (using dummy address for now)
         // In real implementation, we'd use the native asset identifier
         env.storage()
@@ -657,9 +672,19 @@ impl LendingContract {
         if amount > balance {
             panic!("Insufficient balance to sweep");
         }
-        // Uncollected platform fees belong to the treasury (Issue #338).
+        // An unsupported legacy asset can still back unindexed depositors.
+        // Pin its conservative reserve before an outgoing transfer changes the balance.
+        let reserved = Self::change_collateral_reserve(&env, &token, 0);
+        let unreserved = balance.saturating_sub(reserved).max(0);
+        if amount > unreserved {
+            panic!("Cannot sweep collateral reserves");
+        }
+        // Uncollected fees and collateral are separate liabilities, so protect their sum.
         if Self::get_fee_token(env.clone()) == Some(token.clone())
-            && amount > balance - Self::get_uncollected_fees(env.clone())
+            && amount
+                > unreserved
+                    .saturating_sub(Self::get_uncollected_fees(env.clone()))
+                    .max(0)
         {
             panic!("Cannot sweep uncollected protocol fees");
         }
@@ -739,6 +764,111 @@ impl LendingContract {
             .unwrap_or(0)
     }
 
+    /// Read-only reserve query. Unknown assets on an upgraded contract reserve
+    /// their entire existing pool balance: legacy depositors are not enumerable.
+    pub fn get_total_collateral(env: Env, asset: Address) -> i128 {
+        if let Some(total) = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TotalCollateral(asset.clone()))
+        {
+            return total;
+        }
+        if Self::uses_legacy_reserves(&env) {
+            return token::Client::new(&env, &asset).balance(&env.current_contract_address());
+        }
+        0
+    }
+
+    pub fn is_fee_accounting_ready(env: Env) -> bool {
+        env.storage()
+            .instance()
+            .get(&DataKey::FeeAccountingReady)
+            .unwrap_or(false)
+    }
+
+    pub fn get_fee_migration_cursor(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::FeeMigrationCursor)
+            .unwrap_or(0)
+    }
+
+    /// Upgrade-only migration. No depositor list or completeness assertion is
+    /// trusted. Reserve existing token balances, discard the old unearned fee
+    /// ledger, and seed historical settled-fee baselines in bounded pages.
+    /// Loan creation/payment and fee collection stay gated until the last page.
+    pub fn migrate_fee_accounting(env: Env, admin: Address, limit: u32) -> u32 {
+        Self::assert_not_reentrant(&env);
+        admin.require_auth();
+        Self::assert_admin(&env, &admin);
+        if limit == 0 || limit > MAX_FEE_MIGRATION_BATCH {
+            panic!("Fee migration limit must be between 1 and 50");
+        }
+        if Self::is_fee_accounting_ready(env.clone()) {
+            return Self::get_fee_migration_cursor(env);
+        }
+        if !env.storage().instance().has(&DataKey::FeeMigrationEnd) {
+            let end: u32 = env
+                .storage()
+                .instance()
+                .get(&DataKey::LoanCount)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::FeeMigrationEnd, &end);
+            env.storage()
+                .instance()
+                .set(&DataKey::LegacyCollateralReserve, &true);
+            let old_fees = Self::get_uncollected_fees(env.clone());
+            env.storage()
+                .instance()
+                .set(&DataKey::LegacyUncollectedFees, &old_fees);
+            env.storage()
+                .instance()
+                .set(&DataKey::UncollectedFees, &0i128);
+            env.events().publish(
+                (symbol_short!("fees"), symbol_short!("migrate")),
+                (old_fees, end),
+            );
+            if let Some(asset) = Self::get_fee_token(env.clone()) {
+                Self::change_collateral_reserve(&env, &asset, 0);
+            }
+        }
+        let end: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::FeeMigrationEnd)
+            .unwrap();
+        let cursor = Self::get_fee_migration_cursor(env.clone());
+        let next = cursor + (end - cursor).min(limit);
+        for id in (cursor + 1)..=next {
+            if let Some(loan) = env
+                .storage()
+                .persistent()
+                .get::<_, LoanRecord>(&DataKey::Loan(id))
+            {
+                env.storage().persistent().set(
+                    &DataKey::LoanFeeInterest(id),
+                    &(loan.total_due - loan.amount),
+                );
+                env.storage().persistent().set(
+                    &DataKey::LoanAccruedFee(id),
+                    &Self::settled_fee(&env, &loan),
+                );
+            }
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::FeeMigrationCursor, &next);
+        if next == end {
+            env.storage()
+                .instance()
+                .set(&DataKey::FeeAccountingReady, &true);
+        }
+        next
+    }
+
     /// Link the TreasuryContract that receives platform fees (admin only,
     /// Issue #338). It is the only destination `collect_fees` pays.
     pub fn set_treasury(env: Env, admin: Address, treasury: Address) {
@@ -760,6 +890,10 @@ impl LendingContract {
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
+        // Establish an upgraded asset's reserve before future fees are funded.
+        if Self::uses_legacy_reserves(&env) {
+            Self::change_collateral_reserve(&env, &fee_token, 0);
+        }
         env.storage().instance().set(&DataKey::FeeToken, &fee_token);
         env.events()
             .publish((symbol_short!("lending"), symbol_short!("fee_tkn")), fee_token);
@@ -794,6 +928,8 @@ impl LendingContract {
             panic!("Fees can only be collected to the configured treasury");
         }
 
+        Self::assert_fee_accounting_ready(&env);
+
         let uncollected: i128 = Self::get_uncollected_fees(env.clone());
         if uncollected <= 0 {
             return 0;
@@ -806,8 +942,9 @@ impl LendingContract {
             .expect("Fee token not configured");
         let token_client = token::Client::new(&env, &fee_token);
         let contract_address = env.current_contract_address();
-        if token_client.balance(&contract_address) < uncollected {
-            panic!("Insufficient fee token balance to collect fees");
+        let reserved = Self::change_collateral_reserve(&env, &fee_token, 0);
+        if token_client.balance(&contract_address).saturating_sub(reserved) < uncollected {
+            panic!("Insufficient unencumbered fee token balance to collect fees");
         }
 
         env.storage()
@@ -1112,6 +1249,8 @@ impl LendingContract {
         }
 
         let token_client = token::Client::new(&env, &asset);
+        // Snapshot an upgraded pool before the new tokens arrive.
+        Self::change_collateral_reserve(&env, &asset, amount);
         token_client.transfer(&borrower, &env.current_contract_address(), &amount);
 
         // Get or create user's collateral entries
@@ -1250,6 +1389,7 @@ impl LendingContract {
         }
 
         let token_client = token::Client::new(&env, &asset);
+        Self::change_collateral_reserve(&env, &asset, -amount);
         token_client.transfer(&env.current_contract_address(), &borrower, &amount);
 
         // Update storage
@@ -1335,6 +1475,7 @@ impl LendingContract {
         Self::assert_not_reentrant(&env);
         borrower.require_auth();
         Self::assert_not_paused(&env);
+        Self::assert_fee_accounting_ready(&env);
 
         let LoanRequestInput {
             amount,
@@ -1476,14 +1617,12 @@ impl LendingContract {
             .persistent()
             .set(&DataKey::LoanReputationTier(loan_id), &reputation_tier);
 
-        let current_fees: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::UncollectedFees)
-            .unwrap_or(0);
         env.storage()
-            .instance()
-            .set(&DataKey::UncollectedFees, &(current_fees + platform_fee));
+            .persistent()
+            .set(&DataKey::LoanAccruedFee(loan_id), &0i128);
+        env.storage()
+            .persistent()
+            .set(&DataKey::LoanFeeInterest(loan_id), &interest);
 
         // Track per-borrower list
         Self::store_borrower_loan_id(&env, &borrower, loan_id);
@@ -1633,6 +1772,7 @@ impl LendingContract {
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
+        Self::assert_fee_accounting_ready(&env);
 
         let mut loan = Self::get_loan(env.clone(), loan_id);
         if loan.status != LoanStatus::Active {
@@ -1696,6 +1836,16 @@ impl LendingContract {
             }
         } else {
             loan.remaining_due -= amount;
+        }
+
+        let settled_fee = Self::settled_fee(&env, &loan);
+        let accrued: i128 = env.storage().persistent().get(&DataKey::LoanAccruedFee(loan_id)).unwrap_or(0);
+        if settled_fee > accrued {
+            let fees = Self::get_uncollected_fees(env.clone())
+                .checked_add(settled_fee - accrued)
+                .expect("Overflow accruing settled fees");
+            env.storage().instance().set(&DataKey::UncollectedFees, &fees);
+            env.storage().persistent().set(&DataKey::LoanAccruedFee(loan_id), &settled_fee);
         }
 
         env.storage()
@@ -1808,6 +1958,7 @@ impl LendingContract {
 
             if seize_amount > 0 {
                 let token_client = token::Client::new(&env, &entry.asset);
+                Self::change_collateral_reserve(&env, &entry.asset, -seize_amount);
                 token_client.transfer(&pool, &loan.lender, &seize_amount);
                 env.events().publish(
                     (symbol_short!("loan"), symbol_short!("seized")),
@@ -1847,6 +1998,7 @@ impl LendingContract {
     pub fn switch_rate_model(env: Env, borrower: Address, loan_id: u32) {
         Self::assert_not_reentrant(&env);
         borrower.require_auth();
+        Self::assert_fee_accounting_ready(&env);
 
         let mut loan = Self::get_loan(env.clone(), loan_id);
         if loan.borrower != borrower {
@@ -1908,6 +2060,7 @@ impl LendingContract {
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
+        Self::assert_fee_accounting_ready(&env);
 
         let mut loan = Self::get_loan(env.clone(), loan_id);
         if loan.rate_model != InterestRateModel::Floating {
@@ -2533,6 +2686,61 @@ impl LendingContract {
         }
         if !multisig_admins.iter().any(|a| a == *caller) {
             panic!("Unauthorised: caller is not a multisig admin");
+        }
+    }
+
+    fn uses_legacy_reserves(env: &Env) -> bool {
+        env.storage()
+            .instance()
+            .get(&DataKey::LegacyCollateralReserve)
+            .unwrap_or(!env.storage().instance().has(&DataKey::FeeAccountingReady))
+    }
+
+    fn change_collateral_reserve(env: &Env, asset: &Address, delta: i128) -> i128 {
+        let total = Self::get_total_collateral(env.clone(), asset.clone())
+            .checked_add(delta)
+            .expect("Overflow updating collateral reserve");
+        if total < 0 {
+            panic!("Collateral reserve underflow");
+        }
+        env.storage()
+            .persistent()
+            .set(&DataKey::TotalCollateral(asset.clone()), &total);
+        total
+    }
+
+    /// Principal is repaid first; only the interest portion earns a fee.
+    /// Cumulative rounding makes split payments equivalent to one payment.
+    fn settled_fee(env: &Env, loan: &LoanRecord) -> i128 {
+        // Repricing changes unpaid debt, not the fee ratio on payments already settled.
+        // Migration establishes this basis for every historical loan before payments resume.
+        let interest = env
+            .storage()
+            .persistent()
+            .get(&DataKey::LoanFeeInterest(loan.id))
+            .unwrap_or_else(|| {
+                loan.total_due
+                    .checked_sub(loan.amount)
+                    .expect("Invalid loan interest")
+            });
+        if interest <= 0 || loan.platform_fee <= 0 {
+            return 0;
+        }
+        let paid_interest = loan
+            .total_due
+            .checked_sub(loan.remaining_due)
+            .and_then(|paid| paid.checked_sub(loan.amount))
+            .expect("Invalid loan payment")
+            .clamp(0, interest);
+        loan.platform_fee
+            .checked_mul(paid_interest)
+            .expect("Overflow computing settled fee")
+            / interest
+    }
+
+    fn assert_fee_accounting_ready(env: &Env) {
+        if !Self::is_fee_accounting_ready(env.clone()) {
+            panic!("Fee accounting migration required");
         }
     }
 

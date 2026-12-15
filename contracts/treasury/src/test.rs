@@ -147,8 +147,8 @@ fn test_distribute_empty_balance_panics() {
 
 // ─── Protocol fee collection from lending (Issue #338) ────────────────────────
 
-/// A lending contract wired to `treasury` with one loan request whose
-/// platform fee has accrued in `fee_token`. When `fund` is set, the lending
+/// A lending contract wired to `treasury` with one loan whose confirmed
+/// interest payment earns a fee in `fee_token`. When `fund` is set, the lending
 /// contract also holds the fee tokens backing that accrual.
 /// Returns (lending_id, uncollected).
 fn setup_lending_with_fees(
@@ -196,8 +196,8 @@ fn setup_lending_with_fees(
     lending.set_fee_token(admin, fee_token);
     treasury.set_lending_contract(admin, &lending_id);
 
-    // Create loan request (accrues platform fee)
-    lending.create_loan_request(
+    // Requests alone earn no fee; recognise it only after confirmed repayment.
+    let loan_id = lending.create_loan_request(
         &borrower,
         &LoanRequestInput {
             amount: 1_000_0000000,
@@ -215,6 +215,10 @@ fn setup_lending_with_fees(
             reputation_tier: 0,
         },
     );
+
+    lending.approve_loan(admin, &loan_id, &1);
+    lending.activate_loan(admin, &loan_id);
+    lending.record_payment(admin, &loan_id, &lending.get_loan(&loan_id).total_due);
 
     let uncollected = lending.get_uncollected_fees();
     assert!(uncollected > 0);

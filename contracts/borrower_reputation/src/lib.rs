@@ -195,6 +195,9 @@ const ORACLE_VALIDITY_SECONDS: u64 = 90 * 24 * 60 * 60;
 #[contract]
 pub struct BorrowerReputationContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl BorrowerReputationContract {
     // ── Admin ─────────────────────────────────────────────────────────────────
@@ -204,11 +207,14 @@ impl BorrowerReputationContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
     }
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
@@ -216,6 +222,8 @@ impl BorrowerReputationContract {
 
     /// Configure multi-sig admin set for pause/unpause.
     pub fn setup_multisig(env: Env, admin: Address, admins: Vec<Address>, threshold: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 
@@ -248,6 +256,8 @@ impl BorrowerReputationContract {
     }
 
     pub fn pause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -289,6 +299,8 @@ impl BorrowerReputationContract {
     }
 
     pub fn unpause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -330,6 +342,7 @@ impl BorrowerReputationContract {
     }
 
     pub fn is_paused(env: Env) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::IsPaused)
@@ -337,6 +350,7 @@ impl BorrowerReputationContract {
     }
 
     pub fn get_multisig_admins(env: Env) -> Vec<Address> {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigAdmins)
@@ -344,6 +358,7 @@ impl BorrowerReputationContract {
     }
 
     pub fn get_multisig_threshold(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigThreshold)
@@ -351,6 +366,7 @@ impl BorrowerReputationContract {
     }
 
     pub fn get_pause_signer_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PauseSignerCount)
@@ -358,6 +374,7 @@ impl BorrowerReputationContract {
     }
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)
@@ -368,9 +385,11 @@ impl BorrowerReputationContract {
 
     /// Called by borrower after KYC is approved (borrower signs the tx).
     pub fn init_borrower(env: Env, borrower: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         borrower.require_auth();
         let key = DataKey::BorrowerProfile(borrower.clone());
-        if env.storage().persistent().has(&key) {
+        if runtime::persistent(&env).has(&key) {
             panic!("Profile already exists");
         }
         let profile = BorrowerProfile {
@@ -385,28 +404,26 @@ impl BorrowerReputationContract {
             flags: FLAG_IS_ACTIVE,
             freeze_reason: String::from_str(&env, ""),
         };
-        env.storage().persistent().set(&key, &profile);
+        runtime::persistent(&env).set(&key, &profile);
         Self::write_checkpoint(&env, &borrower, 0);
     }
 
     pub fn has_profile(env: Env, borrower: Address) -> bool {
-        env.storage()
-            .persistent()
-            .has(&DataKey::BorrowerProfile(borrower))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).has(&DataKey::BorrowerProfile(borrower))
     }
 
     pub fn get_profile(env: Env, borrower: Address) -> BorrowerProfile {
-        env.storage()
-            .persistent()
-            .get(&DataKey::BorrowerProfile(borrower))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::BorrowerProfile(borrower))
             .expect("Profile not found")
     }
 
     /// Raw reputation score, or 0 if the borrower has no profile.
     /// Used by the Governance contract as reputation-weighted voting power.
     pub fn get_reputation_score(env: Env, borrower: Address) -> i128 {
-        env.storage()
-            .persistent()
+        runtime::extend_instance(&env);
+        runtime::persistent(&env)
             .get::<DataKey, BorrowerProfile>(&DataKey::BorrowerProfile(borrower))
             .map(|p| p.reputation_score)
             .unwrap_or(0)
@@ -415,11 +432,12 @@ impl BorrowerReputationContract {
     /// Read reputation score snapshotted at a specific past ledger sequence.
     /// Used by GovernanceContract for proposal checkpointing.
     pub fn get_past_reputation_score(env: Env, borrower: Address, ledger: u32) -> i128 {
+        runtime::extend_instance(&env);
         if ledger > env.ledger().sequence() {
             panic!("Cannot query future ledger");
         }
         let key = DataKey::Checkpoints(borrower.clone());
-        let checkpoints: Vec<ReputationCheckpoint> = match env.storage().persistent().get(&key) {
+        let checkpoints: Vec<ReputationCheckpoint> = match runtime::persistent(&env).get(&key) {
             Some(cps) => cps,
             None => {
                 return Self::get_reputation_score(env, borrower);
@@ -464,15 +482,15 @@ impl BorrowerReputationContract {
 
     /// Alias for `get_past_reputation_score`.
     pub fn get_reputation_score_at_ledger(env: Env, borrower: Address, ledger: u32) -> i128 {
+        runtime::extend_instance(&env);
         Self::get_past_reputation_score(env, borrower, ledger)
     }
 
     /// Return all checkpoints recorded for an account.
     pub fn get_checkpoints(env: Env, borrower: Address) -> Vec<ReputationCheckpoint> {
+        runtime::extend_instance(&env);
         let key = DataKey::Checkpoints(borrower);
-        env.storage()
-            .persistent()
-            .get(&key)
+        runtime::persistent(&env).get(&key)
             .unwrap_or_else(|| Vec::new(&env))
     }
 
@@ -484,6 +502,7 @@ impl BorrowerReputationContract {
     /// *fresh* oracle credit data, the limit is boosted by
     /// `base * loan_limit_boost_bps / 10_000`. Stale records are ignored.
     pub fn calculate_max_loan(env: Env, borrower: Address) -> i128 {
+        runtime::extend_instance(&env);
         let profile = Self::get_profile(env.clone(), borrower.clone());
         let base = Self::tier_max_loan(&profile.reputation_tier);
         if profile.is_frozen() {
@@ -494,6 +513,7 @@ impl BorrowerReputationContract {
 
     /// Interest rate in basis-points (1500 = 15.00 % APY).
     pub fn calculate_interest_rate(env: Env, borrower: Address) -> u32 {
+        runtime::extend_instance(&env);
         let profile = Self::get_profile(env, borrower);
         Self::tier_interest_rate(&profile.reputation_tier)
     }
@@ -504,6 +524,7 @@ impl BorrowerReputationContract {
     /// Used by the LendingContract to snapshot a borrower's verified tier at
     /// loan creation, so it never has to trust a client-supplied value.
     pub fn get_reputation_tier(env: Env, borrower: Address) -> u32 {
+        runtime::extend_instance(&env);
         let profile = Self::get_profile(env, borrower);
         Self::tier_index(&profile.reputation_tier)
     }
@@ -513,6 +534,8 @@ impl BorrowerReputationContract {
     /// compromised single admin key can no longer redirect who is trusted to
     /// write credit-score data.
     pub fn set_multisig_admin(env: Env, admin: Address, multisig: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         if env.storage().instance().has(&DataKey::MultiSigAdmin) {
@@ -530,6 +553,7 @@ impl BorrowerReputationContract {
     }
 
     pub fn get_multisig_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultiSigAdmin)
@@ -542,6 +566,8 @@ impl BorrowerReputationContract {
     /// — see `set_multisig_admin`. Only this oracle address may call
     /// `submit_credit_score`.
     pub fn set_oracle(env: Env, caller: Address, oracle: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
         env.storage().instance().set(&DataKey::Oracle, &oracle);
@@ -551,6 +577,7 @@ impl BorrowerReputationContract {
 
     /// Read the currently authorized oracle address.
     pub fn get_oracle(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Oracle)
@@ -571,6 +598,8 @@ impl BorrowerReputationContract {
         data_sources: u32,
         provider: String,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         oracle.require_auth();
         Self::assert_oracle(&env, &oracle);
 
@@ -592,9 +621,7 @@ impl BorrowerReputationContract {
             provider,
             updated_at: env.ledger().timestamp(),
         };
-        env.storage()
-            .persistent()
-            .set(&DataKey::OracleData(borrower.clone()), &data);
+        runtime::persistent(&env).set(&DataKey::OracleData(borrower.clone()), &data);
 
         env.events().publish(
             (symbol_short!("oracle"), symbol_short!("score")),
@@ -603,21 +630,21 @@ impl BorrowerReputationContract {
     }
 
     pub fn has_oracle_data(env: Env, borrower: Address) -> bool {
-        env.storage()
-            .persistent()
-            .has(&DataKey::OracleData(borrower))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).has(&DataKey::OracleData(borrower))
     }
 
     pub fn get_oracle_data(env: Env, borrower: Address) -> OracleCreditData {
-        env.storage()
-            .persistent()
-            .get(&DataKey::OracleData(borrower))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::OracleData(borrower))
             .expect("No oracle data for borrower")
     }
 
     // ── ZK Credit Tier Upgrade ──────────────────────────────────────────────────
 
     pub fn set_zk_verifier(env: Env, admin: Address, verifier: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage()
@@ -628,6 +655,7 @@ impl BorrowerReputationContract {
     }
 
     pub fn get_zk_verifier(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::ZkVerifier)
@@ -641,6 +669,8 @@ impl BorrowerReputationContract {
         target_tier: u32,
         nullifier: BytesN<32>,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let is_admin = env
             .storage()
@@ -661,10 +691,7 @@ impl BorrowerReputationContract {
         Self::assert_not_paused(&env);
 
         let key = DataKey::BorrowerProfile(borrower.clone());
-        let mut profile: BorrowerProfile = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let mut profile: BorrowerProfile = runtime::persistent(&env).get(&key)
             .expect("Profile not found");
 
         if profile.is_frozen() {
@@ -693,7 +720,7 @@ impl BorrowerReputationContract {
         profile.reputation_tier = new_tier;
         profile.set_zk_upgraded(true);
 
-        env.storage().persistent().set(&key, &profile);
+        runtime::persistent(&env).set(&key, &profile);
         Self::write_checkpoint(&env, &borrower, profile.reputation_score);
 
         env.events().publish(
@@ -712,15 +739,14 @@ impl BorrowerReputationContract {
         borrower: Address,
         event: ReputationEvent,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::assert_not_paused(&env);
 
         let key = DataKey::BorrowerProfile(borrower.clone());
-        let mut profile: BorrowerProfile = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let mut profile: BorrowerProfile = runtime::persistent(&env).get(&key)
             .expect("Profile not found");
 
         if profile.is_frozen() {
@@ -744,7 +770,7 @@ impl BorrowerReputationContract {
             profile.loan_count += 1;
         }
 
-        env.storage().persistent().set(&key, &profile);
+        runtime::persistent(&env).set(&key, &profile);
         Self::write_checkpoint(&env, &borrower, new_score);
 
         env.events().publish(
@@ -761,19 +787,18 @@ impl BorrowerReputationContract {
         borrowed_delta: i128,
         repaid_delta: i128,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
         let key = DataKey::BorrowerProfile(borrower.clone());
-        let mut profile: BorrowerProfile = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let mut profile: BorrowerProfile = runtime::persistent(&env).get(&key)
             .expect("Profile not found");
 
         profile.total_borrowed += borrowed_delta;
         profile.total_repaid += repaid_delta;
-        env.storage().persistent().set(&key, &profile);
+        runtime::persistent(&env).set(&key, &profile);
 
         env.events().publish(
             (symbol_short!("rep"), symbol_short!("totals")),
@@ -783,22 +808,21 @@ impl BorrowerReputationContract {
 
     /// Freeze an account (admin only).
     pub fn freeze_account(env: Env, admin: Address, borrower: Address, reason: String) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         Self::assert_not_paused(&env);
 
         let key = DataKey::BorrowerProfile(borrower.clone());
-        let mut profile: BorrowerProfile = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let mut profile: BorrowerProfile = runtime::persistent(&env).get(&key)
             .expect("Profile not found");
 
         profile.set_frozen(true);
         profile.freeze_reason = reason;
         profile.reputation_score = 0;
         profile.reputation_tier = ReputationTier::None;
-        env.storage().persistent().set(&key, &profile);
+        runtime::persistent(&env).set(&key, &profile);
         Self::write_checkpoint(&env, &borrower, 0);
 
         env.events().publish(
@@ -809,19 +833,18 @@ impl BorrowerReputationContract {
 
     /// Unfreeze an account (admin only).
     pub fn unfreeze_account(env: Env, admin: Address, borrower: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 
         let key = DataKey::BorrowerProfile(borrower.clone());
-        let mut profile: BorrowerProfile = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let mut profile: BorrowerProfile = runtime::persistent(&env).get(&key)
             .expect("Profile not found");
 
         profile.set_frozen(false);
         profile.freeze_reason = String::from_str(&env, "");
-        env.storage().persistent().set(&key, &profile);
+        runtime::persistent(&env).set(&key, &profile);
 
         env.events().publish(
             (symbol_short!("rep"), symbol_short!("freeze")),
@@ -830,34 +853,37 @@ impl BorrowerReputationContract {
     }
 
     pub fn is_frozen(env: Env, borrower: Address) -> bool {
+        runtime::extend_instance(&env);
         Self::get_profile(env, borrower).is_frozen()
     }
 
     pub fn is_active(env: Env, borrower: Address) -> bool {
+        runtime::extend_instance(&env);
         Self::get_profile(env, borrower).is_active()
     }
 
     pub fn is_verified(env: Env, borrower: Address) -> bool {
+        runtime::extend_instance(&env);
         Self::get_profile(env, borrower).is_verified()
     }
 
     pub fn get_profile_flags(env: Env, borrower: Address) -> u32 {
+        runtime::extend_instance(&env);
         Self::get_profile(env, borrower).flags
     }
 
     pub fn set_verified(env: Env, admin: Address, borrower: Address, verified: bool) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 
         let key = DataKey::BorrowerProfile(borrower.clone());
-        let mut profile: BorrowerProfile = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let mut profile: BorrowerProfile = runtime::persistent(&env).get(&key)
             .expect("Profile not found");
 
         profile.set_verified(verified);
-        env.storage().persistent().set(&key, &profile);
+        runtime::persistent(&env).set(&key, &profile);
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
@@ -932,7 +958,7 @@ impl BorrowerReputationContract {
     /// there is no oracle record or the record is stale.
     fn apply_oracle_boost(env: &Env, borrower: &Address, base: i128) -> i128 {
         let key = DataKey::OracleData(borrower.clone());
-        let data: OracleCreditData = match env.storage().persistent().get(&key) {
+        let data: OracleCreditData = match runtime::persistent(env).get(&key) {
             Some(d) => d,
             None => return base,
         };
@@ -1051,10 +1077,7 @@ impl BorrowerReputationContract {
     fn write_checkpoint(env: &Env, borrower: &Address, new_score: i128) {
         let current_ledger = env.ledger().sequence();
         let key = DataKey::Checkpoints(borrower.clone());
-        let mut checkpoints: Vec<ReputationCheckpoint> = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let mut checkpoints: Vec<ReputationCheckpoint> = runtime::persistent(env).get(&key)
             .unwrap_or_else(|| Vec::new(env));
 
         let len = checkpoints.len();
@@ -1068,7 +1091,7 @@ impl BorrowerReputationContract {
                         score: new_score,
                     },
                 );
-                env.storage().persistent().set(&key, &checkpoints);
+                runtime::persistent(env).set(&key, &checkpoints);
                 return;
             }
         }
@@ -1077,7 +1100,7 @@ impl BorrowerReputationContract {
             ledger: current_ledger,
             score: new_score,
         });
-        env.storage().persistent().set(&key, &checkpoints);
+        runtime::persistent(env).set(&key, &checkpoints);
     }
 }
 

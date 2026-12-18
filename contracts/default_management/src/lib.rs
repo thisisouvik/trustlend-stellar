@@ -72,6 +72,9 @@ pub enum DataKey {
 #[contract]
 pub struct DefaultManagementContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl DefaultManagementContract {
     // ── Admin ─────────────────────────────────────────────────────────────────
@@ -81,10 +84,9 @@ impl DefaultManagementContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address, insurance_token: Address) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
-        env.storage()
-            .persistent()
-            .set(&DataKey::InsuranceBalance, &0_i128);
+        runtime::persistent(&env).set(&DataKey::InsuranceBalance, &0_i128);
         env.storage().instance().set(&DataKey::InsuranceToken, &insurance_token);
         env.storage()
             .instance()
@@ -93,6 +95,8 @@ impl DefaultManagementContract {
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
@@ -100,6 +104,8 @@ impl DefaultManagementContract {
 
     /// Configure multi-sig admin set for pause/unpause.
     pub fn setup_multisig(env: Env, admin: Address, admins: Vec<Address>, threshold: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 
@@ -124,6 +130,8 @@ impl DefaultManagementContract {
     }
 
     pub fn pause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -167,6 +175,8 @@ impl DefaultManagementContract {
     }
 
     pub fn unpause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -210,6 +220,7 @@ impl DefaultManagementContract {
     }
 
     pub fn is_paused(env: Env) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::IsPaused)
@@ -217,6 +228,7 @@ impl DefaultManagementContract {
     }
 
     pub fn get_multisig_admins(env: Env) -> Vec<Address> {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigAdmins)
@@ -224,6 +236,7 @@ impl DefaultManagementContract {
     }
 
     pub fn get_multisig_threshold(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigThreshold)
@@ -231,6 +244,7 @@ impl DefaultManagementContract {
     }
 
     pub fn get_pause_signer_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PauseSignerCount)
@@ -238,6 +252,7 @@ impl DefaultManagementContract {
     }
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)
@@ -248,6 +263,8 @@ impl DefaultManagementContract {
     /// Once set, `add_to_insurance` / `trigger_insurance_payout` — moving the
     /// insurance fund's balance — can ONLY be called by this address.
     pub fn set_multisig_admin(env: Env, admin: Address, multisig: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         if env.storage().instance().has(&DataKey::MultiSigAdmin) {
@@ -261,6 +278,7 @@ impl DefaultManagementContract {
     }
 
     pub fn get_multisig_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultiSigAdmin)
@@ -282,6 +300,8 @@ impl DefaultManagementContract {
         amount: i128,
         days_overdue: u64,
     ) -> DefaultPhase {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::assert_not_paused(&env);
@@ -297,17 +317,14 @@ impl DefaultManagementContract {
             phase: phase.clone(),
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::DefaultRecord(loan_id), &record);
+        runtime::persistent(&env).set(&DataKey::DefaultRecord(loan_id), &record);
 
         phase
     }
 
     pub fn get_default_record(env: Env, loan_id: u32) -> DefaultRecord {
-        env.storage()
-            .persistent()
-            .get(&DataKey::DefaultRecord(loan_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::DefaultRecord(loan_id))
             .expect("Default record not found")
     }
 
@@ -315,13 +332,13 @@ impl DefaultManagementContract {
 
     /// Get current insurance fund balance (in stroops).
     pub fn get_insurance_balance(env: Env) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::InsuranceBalance)
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::InsuranceBalance)
             .unwrap_or(0)
     }
 
     pub fn get_insurance_token(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::InsuranceToken)
@@ -332,6 +349,8 @@ impl DefaultManagementContract {
     /// — "handling protocol fees" is exactly the kind of rare, high-impact
     /// fund movement this contract protects with N-of-M approval.
     pub fn add_to_insurance(env: Env, caller: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_insurance_authority(&env, &caller);
         if amount <= 0 {
@@ -347,9 +366,7 @@ impl DefaultManagementContract {
             &env.current_contract_address(),
             &amount,
         );
-        env.storage()
-            .persistent()
-            .set(&DataKey::InsuranceBalance, &new_balance);
+        runtime::persistent(&env).set(&DataKey::InsuranceBalance, &new_balance);
     }
 
     /// Trigger an insurance payout ("withdrawing protocol fees") to a lender
@@ -365,6 +382,8 @@ impl DefaultManagementContract {
         lender: Address,
         amount: i128,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_insurance_authority(&env, &caller);
         Self::assert_not_paused(&env);
@@ -387,9 +406,7 @@ impl DefaultManagementContract {
         );
 
         // Deduct from fund after the token transfer succeeds.
-        env.storage()
-            .persistent()
-            .set(&DataKey::InsuranceBalance, &new_balance);
+        runtime::persistent(&env).set(&DataKey::InsuranceBalance, &new_balance);
 
         // Record the event
         let count: u32 = env
@@ -404,22 +421,20 @@ impl DefaultManagementContract {
             amount_paid: amount,
             paid_at: env.ledger().timestamp(),
         };
-        env.storage()
-            .persistent()
-            .set(&DataKey::InsuranceEvent(new_count), &event);
+        runtime::persistent(&env).set(&DataKey::InsuranceEvent(new_count), &event);
         env.storage()
             .instance()
             .set(&DataKey::InsuranceEventCount, &new_count);
     }
 
     pub fn get_insurance_event(env: Env, event_index: u32) -> InsuranceEvent {
-        env.storage()
-            .persistent()
-            .get(&DataKey::InsuranceEvent(event_index))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::InsuranceEvent(event_index))
             .expect("Insurance event not found")
     }
 
     pub fn get_insurance_event_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::InsuranceEventCount)

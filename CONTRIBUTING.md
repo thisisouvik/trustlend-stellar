@@ -90,6 +90,12 @@ cargo clippy --all-targets -- -D warnings -A clippy::inconsistent_digit_grouping
 cargo build --target wasm32-unknown-unknown --release
 ```
 
+Contracts renew live instance and persistent entries when their TTL falls below
+120,960 ledgers, targeting 518,400 ledgers subject to the network maximum.
+Set `TRUSTLEND_TTL_THRESHOLD` and `TRUSTLEND_TTL_TARGET` when building WASM
+to choose different ledger counts. The threshold must be positive and below
+the target. Entries that have already archived require ledger restoration.
+
 A few conventions to keep in mind:
 
 - Add or update tests for behaviour you change (`__tests__/` for the app,

@@ -93,6 +93,9 @@ pub trait ReferralRewards {
         -> i128;
 }
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl ReferralRewardsContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -106,6 +109,7 @@ impl ReferralRewardsContract {
         lending_contract: Address,
         config: ReferralConfig,
     ) {
+        runtime::extend_instance(&env);
         Self::validate_config(&config);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage()
@@ -124,6 +128,8 @@ impl ReferralRewardsContract {
     }
 
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
@@ -131,6 +137,8 @@ impl ReferralRewardsContract {
 
     /// Configure multi-sig admin set for pause/unpause.
     pub fn setup_multisig(env: Env, admin: Address, admins: Vec<Address>, threshold: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 
@@ -164,6 +172,8 @@ impl ReferralRewardsContract {
 
     /// One-time bootstrap linking the MultiSigAdmin contract (admin only).
     pub fn set_multisig_admin(env: Env, admin: Address, multisig: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         if env.storage().instance().has(&DataKey::MultiSigAdmin) {
@@ -181,6 +191,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_multisig_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultiSigAdmin)
@@ -188,6 +199,8 @@ impl ReferralRewardsContract {
     }
 
     pub fn pause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -227,6 +240,8 @@ impl ReferralRewardsContract {
     }
 
     pub fn unpause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -266,6 +281,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn is_paused(env: Env) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::IsPaused)
@@ -273,6 +289,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_multisig_admins(env: Env) -> Vec<Address> {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigAdmins)
@@ -280,6 +297,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_multisig_threshold(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigThreshold)
@@ -287,6 +305,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_pause_signer_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PauseSignerCount)
@@ -296,6 +315,7 @@ impl ReferralRewardsContract {
     // ── Views ───────────────────────────────────────────────────────────────
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)
@@ -303,6 +323,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_reward_token(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::RewardToken)
@@ -310,6 +331,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_lending_contract(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::LendingContract)
@@ -317,6 +339,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_config(env: Env) -> ReferralConfig {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Config)
@@ -325,36 +348,33 @@ impl ReferralRewardsContract {
 
     /// Who referred `referee`, if anyone.
     pub fn get_referrer_of(env: Env, referee: Address) -> Option<Address> {
-        env.storage()
-            .persistent()
-            .get(&DataKey::ReferrerOf(referee))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::ReferrerOf(referee))
     }
 
     /// Whether a bonus has already been paid for `referee`.
     pub fn is_bonus_paid(env: Env, referee: Address) -> bool {
-        env.storage()
-            .persistent()
-            .get(&DataKey::BonusPaid(referee))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::BonusPaid(referee))
             .unwrap_or(false)
     }
 
     /// Number of referees this referrer has been paid for.
     pub fn get_paid_referral_count(env: Env, referrer: Address) -> u32 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::PaidReferralCount(referrer))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::PaidReferralCount(referrer))
             .unwrap_or(0)
     }
 
     /// Lifetime bonus earned by this referrer.
     pub fn get_referrer_earnings(env: Env, referrer: Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::ReferrerEarnings(referrer))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::ReferrerEarnings(referrer))
             .unwrap_or(0)
     }
 
     pub fn get_total_bonuses_paid(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalBonusesPaid)
@@ -362,6 +382,7 @@ impl ReferralRewardsContract {
     }
 
     pub fn get_total_referrals_registered(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalReferralsRegistered)
@@ -371,6 +392,8 @@ impl ReferralRewardsContract {
     // ── Admin ───────────────────────────────────────────────────────────────
 
     pub fn set_config(env: Env, admin: Address, config: ReferralConfig) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         Self::assert_not_paused(&env);
@@ -381,6 +404,8 @@ impl ReferralRewardsContract {
     }
 
     pub fn set_reward_token(env: Env, admin: Address, reward_token: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         Self::assert_not_paused(&env);
@@ -394,6 +419,8 @@ impl ReferralRewardsContract {
     }
 
     pub fn set_lending_contract(env: Env, admin: Address, lending_contract: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         Self::assert_not_paused(&env);
@@ -409,6 +436,8 @@ impl ReferralRewardsContract {
     /// Withdraw unspent reward tokens (e.g. when winding the programme down).
     /// Multisig-gated — requires multisig admin authorization and contract not paused.
     pub fn withdraw_unspent(env: Env, admin: Address, to: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_multisig_admin(&env, &admin);
         Self::assert_not_paused(&env);
@@ -440,16 +469,15 @@ impl ReferralRewardsContract {
     /// link, and requiring their auth stops anyone from claiming strangers as
     /// their referees. The pair is immutable once written.
     pub fn register_referral(env: Env, referee: Address, referrer: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         referee.require_auth();
         Self::assert_not_paused(&env);
 
         if referee == referrer {
             panic!("Cannot refer yourself");
         }
-        if env
-            .storage()
-            .persistent()
-            .has(&DataKey::ReferrerOf(referee.clone()))
+        if runtime::persistent(&env).has(&DataKey::ReferrerOf(referee.clone()))
         {
             panic!("Referee already has a referrer");
         }
@@ -459,9 +487,7 @@ impl ReferralRewardsContract {
             panic!("Referee has already generated a bonus");
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::ReferrerOf(referee.clone()), &referrer);
+        runtime::persistent(&env).set(&DataKey::ReferrerOf(referee.clone()), &referrer);
 
         let total: u32 = env
             .storage()
@@ -492,6 +518,8 @@ impl ReferralRewardsContract {
         referee: Address,
         loan_amount: i128,
     ) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
 
         if Self::is_paused(env.clone()) {
@@ -512,9 +540,7 @@ impl ReferralRewardsContract {
             return 0;
         }
 
-        let referrer: Address = match env
-            .storage()
-            .persistent()
+        let referrer: Address = match runtime::persistent(&env)
             .get(&DataKey::ReferrerOf(referee.clone()))
         {
             Some(addr) => addr,
@@ -566,16 +592,14 @@ impl ReferralRewardsContract {
 
         // Mark paid *before* transferring, so a re-entrant token hook cannot
         // observe an unpaid flag and claim the bonus twice.
-        env.storage()
-            .persistent()
-            .set(&DataKey::BonusPaid(referee.clone()), &true);
-        env.storage().persistent().set(
+        runtime::persistent(&env).set(&DataKey::BonusPaid(referee.clone()), &true);
+        runtime::persistent(&env).set(
             &DataKey::PaidReferralCount(referrer.clone()),
             &(paid_count + 1),
         );
 
         let prev_earnings: i128 = Self::get_referrer_earnings(env.clone(), referrer.clone());
-        env.storage().persistent().set(
+        runtime::persistent(&env).set(
             &DataKey::ReferrerEarnings(referrer.clone()),
             &(prev_earnings + payout),
         );
@@ -601,6 +625,7 @@ impl ReferralRewardsContract {
 
     /// Preview the bonus a given loan size would earn, without paying it.
     pub fn calculate_bonus_view(env: Env, loan_amount: i128) -> i128 {
+        runtime::extend_instance(&env);
         let config: ReferralConfig = env
             .storage()
             .instance()

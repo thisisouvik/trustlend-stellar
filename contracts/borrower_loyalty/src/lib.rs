@@ -46,6 +46,9 @@ pub trait BorrowerLoyalty {
     ) -> i128;
 }
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl BorrowerLoyaltyContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -59,6 +62,7 @@ impl BorrowerLoyaltyContract {
         lending_contract: Address,
         config: RewardConfig,
     ) {
+        runtime::extend_instance(&env);
         Self::validate_config(&config);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage()
@@ -76,12 +80,15 @@ impl BorrowerLoyaltyContract {
     }
 
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
     }
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)
@@ -89,6 +96,7 @@ impl BorrowerLoyaltyContract {
     }
 
     pub fn get_reward_token(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::RewardToken)
@@ -96,6 +104,7 @@ impl BorrowerLoyaltyContract {
     }
 
     pub fn get_lending_contract(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::LendingContract)
@@ -103,6 +112,7 @@ impl BorrowerLoyaltyContract {
     }
 
     pub fn get_config(env: Env) -> RewardConfig {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::RewardConfig)
@@ -110,13 +120,13 @@ impl BorrowerLoyaltyContract {
     }
 
     pub fn get_borrower_rewards(env: Env, borrower: Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::BorrowerRewards(borrower))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::BorrowerRewards(borrower))
             .unwrap_or(0)
     }
 
     pub fn get_total_rewards_distributed(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalRewardsDistributed)
@@ -124,6 +134,8 @@ impl BorrowerLoyaltyContract {
     }
 
     pub fn set_config(env: Env, admin: Address, config: RewardConfig) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         Self::validate_config(&config);
@@ -135,6 +147,8 @@ impl BorrowerLoyaltyContract {
     }
 
     pub fn set_reward_token(env: Env, admin: Address, reward_token: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage()
@@ -154,6 +168,8 @@ impl BorrowerLoyaltyContract {
         duration_days: u32,
         reputation_tier: u32,
     ) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
 
         let lending: Address = env
@@ -195,12 +211,10 @@ impl BorrowerLoyaltyContract {
             return 0;
         }
 
-        let prev_rewards: i128 = env
-            .storage()
-            .persistent()
+        let prev_rewards: i128 = runtime::persistent(&env)
             .get(&DataKey::BorrowerRewards(borrower.clone()))
             .unwrap_or(0);
-        env.storage().persistent().set(
+        runtime::persistent(&env).set(
             &DataKey::BorrowerRewards(borrower.clone()),
             &(prev_rewards + actual_transferred),
         );
@@ -231,6 +245,7 @@ impl BorrowerLoyaltyContract {
         duration_days: u32,
         reputation_tier: u32,
     ) -> i128 {
+        runtime::extend_instance(&env);
         let config: RewardConfig = env
             .storage()
             .instance()

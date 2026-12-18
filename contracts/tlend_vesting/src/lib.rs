@@ -69,6 +69,9 @@ pub enum DataKey {
 #[contract]
 pub struct TlendVestingContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl TlendVestingContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -76,12 +79,15 @@ impl TlendVestingContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address, token: Address) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Token, &token);
     }
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let admin = Self::get_admin(env.clone());
         if caller != admin {
@@ -100,12 +106,14 @@ impl TlendVestingContract {
         total_amount: i128,
         terms: VestingTerms,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         let stored_admin = Self::get_admin(env.clone());
         if admin != stored_admin {
             panic!("Unauthorised caller: not admin");
         }
-        if env.storage().persistent().has(&DataKey::Schedule(beneficiary.clone())) {
+        if runtime::persistent(&env).has(&DataKey::Schedule(beneficiary.clone())) {
             panic!("Beneficiary already has a vesting schedule");
         }
         if total_amount <= 0 {
@@ -136,9 +144,7 @@ impl TlendVestingContract {
             revocable: terms.revocable,
             frozen_vested: None,
         };
-        env.storage()
-            .persistent()
-            .set(&DataKey::Schedule(beneficiary.clone()), &schedule);
+        runtime::persistent(&env).set(&DataKey::Schedule(beneficiary.clone()), &schedule);
 
         env.events().publish(
             (symbol_short!("vesting"), symbol_short!("create")),
@@ -148,6 +154,8 @@ impl TlendVestingContract {
 
     /// Claim whatever has vested and not yet been claimed.
     pub fn claim(env: Env, beneficiary: Address) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         beneficiary.require_auth();
 
         let mut schedule = Self::get_vesting_schedule(env.clone(), beneficiary.clone());
@@ -158,9 +166,7 @@ impl TlendVestingContract {
         }
 
         schedule.claimed_amount += claimable;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Schedule(beneficiary.clone()), &schedule);
+        runtime::persistent(&env).set(&DataKey::Schedule(beneficiary.clone()), &schedule);
 
         let token_addr = Self::get_token(env.clone());
         token::Client::new(&env, &token_addr).transfer(
@@ -179,6 +185,8 @@ impl TlendVestingContract {
     /// Admin claws back whatever has not yet vested from a revocable
     /// schedule. Already-vested tokens remain claimable by the beneficiary.
     pub fn revoke(env: Env, admin: Address, beneficiary: Address) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         let stored_admin = Self::get_admin(env.clone());
         if admin != stored_admin {
@@ -196,9 +204,7 @@ impl TlendVestingContract {
         let vested = Self::calc_vested(&env, &schedule);
         let unvested = schedule.total_amount - vested;
         schedule.frozen_vested = Some(vested);
-        env.storage()
-            .persistent()
-            .set(&DataKey::Schedule(beneficiary.clone()), &schedule);
+        runtime::persistent(&env).set(&DataKey::Schedule(beneficiary.clone()), &schedule);
 
         if unvested > 0 {
             let token_addr = Self::get_token(env.clone());
@@ -219,32 +225,36 @@ impl TlendVestingContract {
     // ── Queries ──────────────────────────────────────────────────────────────
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::Admin).expect("Vesting contract not initialised")
     }
 
     pub fn get_token(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::Token).expect("Vesting contract not initialised")
     }
 
     pub fn get_vesting_schedule(env: Env, beneficiary: Address) -> VestingSchedule {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Schedule(beneficiary))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Schedule(beneficiary))
             .expect("No vesting schedule for beneficiary")
     }
 
     pub fn has_schedule(env: Env, beneficiary: Address) -> bool {
-        env.storage().persistent().has(&DataKey::Schedule(beneficiary))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).has(&DataKey::Schedule(beneficiary))
     }
 
     /// Total amount vested so far (claimed + unclaimed).
     pub fn vested_amount(env: Env, beneficiary: Address) -> i128 {
+        runtime::extend_instance(&env);
         let schedule = Self::get_vesting_schedule(env.clone(), beneficiary);
         Self::calc_vested(&env, &schedule)
     }
 
     /// Vested but not yet claimed.
     pub fn claimable_amount(env: Env, beneficiary: Address) -> i128 {
+        runtime::extend_instance(&env);
         let schedule = Self::get_vesting_schedule(env.clone(), beneficiary);
         Self::calc_vested(&env, &schedule) - schedule.claimed_amount
     }

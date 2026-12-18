@@ -347,6 +347,9 @@ const GRACE_PERIOD_SECONDS: u64 = 43_200;
 pub struct LendingContract;
 
 #[allow(clippy::too_many_arguments)]
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl LendingContract {
     // ── Admin ─────────────────────────────────────────────────────────────────
@@ -356,6 +359,7 @@ impl LendingContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::LoanCount, &0u32);
         env.storage()
@@ -370,7 +374,8 @@ impl LendingContract {
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
@@ -380,6 +385,7 @@ impl LendingContract {
     /// The original single admin is automatically included.
     /// `threshold` must be >= 1 and <= admins.len().
     pub fn setup_multisig(env: Env, admin: Address, admins: Vec<Address>, threshold: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -417,6 +423,7 @@ impl LendingContract {
     /// Multi-sig pause: requires `threshold` unique admin signatures.
     /// Each admin calls this once; the contract tracks unique signers.
     pub fn pause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -461,6 +468,7 @@ impl LendingContract {
 
     /// Multi-sig unpause: requires `threshold` unique admin signatures.
     pub fn unpause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -503,6 +511,7 @@ impl LendingContract {
     }
 
     pub fn is_paused(env: Env) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::IsPaused)
@@ -510,6 +519,7 @@ impl LendingContract {
     }
 
     pub fn get_multisig_admins(env: Env) -> Vec<Address> {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigAdmins)
@@ -517,6 +527,7 @@ impl LendingContract {
     }
 
     pub fn get_multisig_threshold(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigThreshold)
@@ -524,6 +535,7 @@ impl LendingContract {
     }
 
     pub fn get_pause_signer_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PauseSignerCount)
@@ -532,6 +544,7 @@ impl LendingContract {
 
     /// One-time bootstrap linking the MultiSigAdmin contract (admin only).
     pub fn set_multisig_admin(env: Env, admin: Address, multisig: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -550,6 +563,7 @@ impl LendingContract {
     }
 
     pub fn get_multisig_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultiSigAdmin)
@@ -558,6 +572,7 @@ impl LendingContract {
 
     /// Set the Borrower Loyalty Rewards contract address (admin only).
     pub fn set_loyalty_contract(env: Env, admin: Address, loyalty: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -571,12 +586,14 @@ impl LendingContract {
     }
 
     pub fn get_loyalty_contract(env: Env) -> Option<Address> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::LoyaltyContract)
     }
 
     /// Set the Referral Rewards contract address (admin only, Issue #266).
     /// Leaving it unset simply disables referral payouts.
     pub fn set_referral_contract(env: Env, admin: Address, referral: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -590,6 +607,7 @@ impl LendingContract {
     }
 
     pub fn get_referral_contract(env: Env) -> Option<Address> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::ReferralContract)
     }
 
@@ -597,6 +615,7 @@ impl LendingContract {
     /// Loan requests read each borrower's tier and credit limit from it, so
     /// `create_loan_request` is rejected until this is configured.
     pub fn set_reputation_contract(env: Env, admin: Address, reputation: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -610,12 +629,14 @@ impl LendingContract {
     }
 
     pub fn get_reputation_contract(env: Env) -> Option<Address> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::ReputationContract)
     }
 
     /// Whitelist a new collateral asset ("adding pools"). Multisig-gated —
     /// see `set_multisig_admin`.
     pub fn whitelist_asset(env: Env, caller: Address, asset: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -626,12 +647,14 @@ impl LendingContract {
 
     /// Check if an asset is whitelisted
     pub fn is_asset_whitelisted(env: Env, asset: Address) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .has(&DataKey::WhitelistedAsset(asset))
     }
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)
@@ -647,7 +670,8 @@ impl LendingContract {
         recipient: Address,
         amount: i128,
     ) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
@@ -687,6 +711,7 @@ impl LendingContract {
     /// Once set, the platform fee can ONLY be changed by this contract — i.e.
     /// by a successful on-chain vote.
     pub fn set_governance(env: Env, caller: Address, governance: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -696,6 +721,7 @@ impl LendingContract {
     }
 
     pub fn get_governance(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Governance)
@@ -704,6 +730,7 @@ impl LendingContract {
 
     /// Current platform fee in basis-points of interest (default 100 = 1 %).
     pub fn get_platform_fee_bps(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PlatformFeeBps)
@@ -714,6 +741,7 @@ impl LendingContract {
     /// which invokes this after a proposal passes. This is the single on-chain
     /// path to changing the fee — there is intentionally no admin override.
     pub fn set_platform_fee_bps(env: Env, caller: Address, new_fee_bps: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
 
@@ -742,6 +770,7 @@ impl LendingContract {
     }
 
     pub fn get_uncollected_fees(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         // Legacy balances mix unpaid fees with settled amounts and cannot be
         // reconciled from this counter. Report only accruals after the upgrade.
         if !env
@@ -768,6 +797,7 @@ impl LendingContract {
         limit: u32,
         finish: bool,
     ) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -795,13 +825,13 @@ impl LendingContract {
             return;
         }
         let tracked = DataKey::CollateralMigrated(borrower.clone());
-        if env.storage().persistent().has(&tracked) {
+        if runtime::persistent(env).has(&tracked) {
             return;
         }
         for entry in Self::get_user_collateral_entries(env.clone(), borrower.clone()) {
             Self::adjust_total_collateral(env, &entry.asset, entry.amount);
         }
-        env.storage().persistent().set(&tracked, &true);
+        runtime::persistent(env).set(&tracked, &true);
     }
 
     fn total_collateral(env: &Env, asset: &Address) -> i128 {
@@ -824,6 +854,7 @@ impl LendingContract {
     /// Link the TreasuryContract that receives platform fees (admin only,
     /// Issue #338). It is the only destination `collect_fees` pays.
     pub fn set_treasury(env: Env, admin: Address, treasury: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -833,12 +864,14 @@ impl LendingContract {
     }
 
     pub fn get_treasury(env: Env) -> Option<Address> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::Treasury)
     }
 
     /// Set the SEP-41 token platform fees are denominated in, e.g. the
     /// native XLM asset contract (admin only, Issue #338).
     pub fn set_fee_token(env: Env, admin: Address, fee_token: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
@@ -848,6 +881,7 @@ impl LendingContract {
     }
 
     pub fn get_fee_token(env: Env) -> Option<Address> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::FeeToken)
     }
 
@@ -861,7 +895,8 @@ impl LendingContract {
     /// directly, the treasury is notified so its token balance stays in sync;
     /// when the treasury itself collects, it does that bookkeeping itself.
     pub fn collect_fees(env: Env, caller: Address, treasury_address: Address) -> i128 {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         let treasury: Address = env
             .storage()
@@ -928,6 +963,7 @@ impl LendingContract {
     /// Current flash-loan fee in basis-points of the borrowed amount
     /// (default 9 = 0.09 %).
     pub fn get_flash_loan_fee_bps(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::FlashLoanFeeBps)
@@ -937,6 +973,7 @@ impl LendingContract {
     /// Update the flash-loan fee ("interest rate table"), multisig-gated.
     /// Capped at `MAX_FLASH_LOAN_FEE_BPS`.
     pub fn set_flash_loan_fee_bps(env: Env, caller: Address, new_fee_bps: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -956,7 +993,8 @@ impl LendingContract {
     /// callback returns, any unpaid principal + fee is pulled via SEP-41
     /// `transfer_from` using the allowance granted by the receiver.
     pub fn flash_loan(env: Env, receiver: Address, token: Address, amount: i128, params: Bytes) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         if amount <= 0 {
             panic!("Flash loan amount must be positive");
         }
@@ -978,16 +1016,12 @@ impl LendingContract {
             .checked_add(fee)
             .expect("Overflow computing required post-loan balance");
 
-        env.storage().instance().set(&DataKey::ReentrancyLock, &true);
-
         // 2. Disburse the borrowed amount to the receiver.
         token_client.transfer(&pool, &receiver, &amount);
 
         // 3. Hand control to the receiver's callback.
         let receiver_client = FlashLoanReceiverClient::new(&env, &receiver);
         receiver_client.execute_operation(&token, &amount, &fee, &pool, &params);
-
-        env.storage().instance().remove(&DataKey::ReentrancyLock);
 
         // 4. Pull any remaining shortfall via allowance approved by the receiver,
         // then enforce the full post-loan pool balance invariant.
@@ -1020,6 +1054,7 @@ impl LendingContract {
     /// The price oracle can post per-asset USD price feeds used for
     /// normalizing collateral values.
     pub fn set_price_oracle(env: Env, caller: Address, oracle: Address) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -1032,11 +1067,13 @@ impl LendingContract {
     /// proposals executing `AdminAction::SetOracle` against `LendingContract`
     /// dispatch without symbol mismatch errors.
     pub fn set_oracle(env: Env, caller: Address, oracle: Address) {
+        runtime::extend_instance(&env);
         Self::set_price_oracle(env, caller, oracle);
     }
 
     /// Get the authorized price oracle address.
     pub fn get_price_oracle(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PriceOracle)
@@ -1045,6 +1082,7 @@ impl LendingContract {
 
     /// Alias for `get_price_oracle` to align with the oracle getter pattern.
     pub fn get_oracle(env: Env) -> Address {
+        runtime::extend_instance(&env);
         Self::get_price_oracle(env)
     }
 
@@ -1053,6 +1091,7 @@ impl LendingContract {
     /// Each sample represents a provider quote. The price helper takes the
     /// median so a single manipulated provider cannot skew valuation.
     pub fn set_asset_oracle_prices(env: Env, caller: Address, asset: Address, prices: Vec<i128>) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -1084,6 +1123,7 @@ impl LendingContract {
 
     /// Store a TWAP fallback price for an asset.
     pub fn set_asset_twap_price(env: Env, caller: Address, asset: Address, price: i128) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -1128,6 +1168,7 @@ impl LendingContract {
         asset: Address,
         config: AssetCollateralConfig,
     ) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
@@ -1167,6 +1208,7 @@ impl LendingContract {
     /// Get the collateral configuration for an asset.
     /// Returns default config (75% LTV, no oracle, 0 volatility) if not set.
     pub fn get_asset_collateral_config(env: Env, asset: Address) -> AssetCollateralConfig {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::CollateralConfig(asset.clone()))
@@ -1187,7 +1229,8 @@ impl LendingContract {
     /// Tokens are pulled from the borrower into contract custody before the
     /// collateral position is updated.
     pub fn deposit_collateral(env: Env, borrower: Address, asset: Address, amount: i128) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         borrower.require_auth();
         Self::assert_not_paused(&env);
 
@@ -1212,10 +1255,7 @@ impl LendingContract {
 
         // Get or create user's collateral entries
         let key = DataKey::UserCollateral(borrower.clone());
-        let entries: Vec<CollateralEntry> = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let entries: Vec<CollateralEntry> = runtime::persistent(&env).get(&key)
             .unwrap_or(Vec::new(&env));
 
         // Find existing entry or append new one
@@ -1244,7 +1284,7 @@ impl LendingContract {
             });
         }
 
-        env.storage().persistent().set(&key, &new_entries);
+        runtime::persistent(&env).set(&key, &new_entries);
 
         // Check if health factor improved after deposit (Issue #157)
         // If health factor is now >= 1.0, clear grace periods for all borrower's loans
@@ -1255,7 +1295,7 @@ impl LendingContract {
             for i in 0..loan_count {
                 let loan_id = Self::get_borrower_loan_at(env.clone(), borrower.clone(), i);
                 let grace_key = DataKey::GracePeriodStart(loan_id);
-                if env.storage().persistent().has(&grace_key) {
+                if runtime::persistent(&env).has(&grace_key) {
                     env.storage().persistent().remove(&grace_key);
                     
                     // Emit grace period cleared event
@@ -1284,7 +1324,8 @@ impl LendingContract {
     /// under-collateralized, including requests that have not activated yet.
     /// Collateral is released once a loan is repaid, defaulted or cancelled.
     pub fn withdraw_collateral(env: Env, borrower: Address, asset: Address, amount: i128) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         borrower.require_auth();
         Self::assert_not_paused(&env);
 
@@ -1293,10 +1334,7 @@ impl LendingContract {
         }
 
         let key = DataKey::UserCollateral(borrower.clone());
-        let entries: Vec<CollateralEntry> = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let entries: Vec<CollateralEntry> = runtime::persistent(&env).get(&key)
             .expect("No collateral entries found for borrower");
 
         // Find the asset and verify sufficient balance
@@ -1355,7 +1393,7 @@ impl LendingContract {
         if new_entries.is_empty() {
             env.storage().persistent().remove(&key);
         } else {
-            env.storage().persistent().set(&key, &new_entries);
+            runtime::persistent(&env).set(&key, &new_entries);
         }
 
         env.events().publish(
@@ -1368,9 +1406,8 @@ impl LendingContract {
 
     /// Get all collateral entries for a borrower.
     pub fn get_user_collateral_entries(env: Env, borrower: Address) -> Vec<CollateralEntry> {
-        env.storage()
-            .persistent()
-            .get(&DataKey::UserCollateral(borrower))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::UserCollateral(borrower))
             .unwrap_or(Vec::new(&env))
     }
 
@@ -1384,6 +1421,7 @@ impl LendingContract {
     ///   - The oracle price (if configured), normalized to the base asset
     ///   - Or 1.0 (face value) if no oracle is configured
     pub fn get_borrowing_power(env: Env, borrower: Address) -> i128 {
+        runtime::extend_instance(&env);
         let entries = Self::get_user_collateral_entries(env.clone(), borrower);
         Self::compute_borrowing_power_from_entries(&env, &entries)
     }
@@ -1392,6 +1430,7 @@ impl LendingContract {
     /// Returns the sum of each asset's amount * price, normalized to the
     /// base asset unit.
     pub fn get_total_collateral_value(env: Env, borrower: Address) -> i128 {
+        runtime::extend_instance(&env);
         let entries = Self::get_user_collateral_entries(env.clone(), borrower);
         let mut total_value: i128 = 0;
         for entry in entries.iter() {
@@ -1431,7 +1470,8 @@ impl LendingContract {
     /// refuses to release it until the loan is repaid, defaulted or cancelled
     /// via `cancel_loan_request`.
     pub fn create_loan_request(env: Env, borrower: Address, request: LoanRequestInput) -> u32 {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         borrower.require_auth();
         Self::assert_not_paused(&env);
 
@@ -1567,13 +1607,9 @@ impl LendingContract {
             last_rate_update: now,
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         env.storage().instance().set(&DataKey::LoanCount, &loan_id);
-        env.storage()
-            .persistent()
-            .set(&DataKey::LoanReputationTier(loan_id), &reputation_tier);
+        runtime::persistent(&env).set(&DataKey::LoanReputationTier(loan_id), &reputation_tier);
 
         // Track per-borrower list
         Self::store_borrower_loan_id(&env, &borrower, loan_id);
@@ -1597,6 +1633,7 @@ impl LendingContract {
 
     /// Lender approves a pending loan.
     pub fn approve_loan(env: Env, lender: Address, loan_id: u32, escrow_id: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         lender.require_auth();
         Self::assert_not_paused(&env);
@@ -1610,9 +1647,7 @@ impl LendingContract {
         loan.escrow_id = escrow_id;
         loan.status = LoanStatus::Approved;
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         Self::push_loan_id_for_lender(&env, &lender, loan_id);
 
         env.events().publish(
@@ -1628,6 +1663,7 @@ impl LendingContract {
     /// returned to Pending by the lender (`revoke_approval`), so a lender's
     /// escrowed commitment is never orphaned by the borrower.
     pub fn cancel_loan_request(env: Env, borrower: Address, loan_id: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         borrower.require_auth();
 
@@ -1640,9 +1676,7 @@ impl LendingContract {
         }
 
         loan.status = LoanStatus::Cancelled;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         if loan.status == LoanStatus::Cancelled {
             Self::remove_active_loan_id(&env, &loan.borrower, loan_id);
         }
@@ -1656,6 +1690,7 @@ impl LendingContract {
     /// Lender revokes an approved loan (within the 1-hour escrow window).
     /// The EscrowContract's `revoke_hold` must be called separately.
     pub fn revoke_approval(env: Env, lender: Address, loan_id: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         lender.require_auth();
 
@@ -1670,9 +1705,7 @@ impl LendingContract {
         loan.status = LoanStatus::Pending;
         loan.lender = env.current_contract_address();
         loan.escrow_id = 0;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
         env.events()
             .publish((symbol_short!("loan"), symbol_short!("revoked")), loan_id);
@@ -1680,7 +1713,8 @@ impl LendingContract {
 
     /// Admin/backend activates the loan once escrow disbursement is confirmed.
     pub fn activate_loan(env: Env, caller: Address, loan_id: u32) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::assert_not_paused(&env);
@@ -1690,9 +1724,7 @@ impl LendingContract {
             panic!("Loan must be APPROVED before activation");
         }
         loan.status = LoanStatus::Active;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
         env.events()
             .publish((symbol_short!("loan"), symbol_short!("active")), loan_id);
@@ -1720,7 +1752,8 @@ impl LendingContract {
     /// Record a repayment (partial or full).
     /// Actual XLM moves via PAYMENT op; admin calls this after Horizon confirm.
     pub fn record_payment(env: Env, caller: Address, loan_id: u32, amount: i128) -> LoanStatus {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
@@ -1733,10 +1766,7 @@ impl LendingContract {
         }
 
         // Store payment record
-        let payment_count: u32 = env
-            .storage()
-            .persistent()
-            .get(&DataKey::PaymentCount(loan_id))
+        let payment_count: u32 = runtime::persistent(&env).get(&DataKey::PaymentCount(loan_id))
             .unwrap_or(0);
         let new_count = payment_count + 1;
         let payment = PaymentRecord {
@@ -1744,12 +1774,8 @@ impl LendingContract {
             amount,
             paid_at: env.ledger().timestamp(),
         };
-        env.storage()
-            .persistent()
-            .set(&DataKey::Payment(loan_id, new_count), &payment);
-        env.storage()
-            .persistent()
-            .set(&DataKey::PaymentCount(loan_id), &new_count);
+        runtime::persistent(&env).set(&DataKey::Payment(loan_id, new_count), &payment);
+        runtime::persistent(&env).set(&DataKey::PaymentCount(loan_id), &new_count);
 
         Self::accrue_payment_fee(&env, &loan, amount);
 
@@ -1766,9 +1792,7 @@ impl LendingContract {
                     .instance()
                     .get::<DataKey, Address>(&DataKey::LoyaltyContract)
                 {
-                    let tier: u32 = env
-                        .storage()
-                        .persistent()
+                    let tier: u32 = runtime::persistent(&env)
                         .get(&DataKey::LoanReputationTier(loan_id))
                         .unwrap_or(0);
                     let duration_days = loan.duration_days;
@@ -1790,9 +1814,7 @@ impl LendingContract {
             loan.remaining_due -= amount;
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         if loan.status == LoanStatus::Repaid {
             Self::remove_active_loan_id(&env, &loan.borrower, loan_id);
         }
@@ -1807,7 +1829,8 @@ impl LendingContract {
     /// Now includes grace period check (Issue #157) - borrowers get 12 hours
     /// to top up collateral before liquidation can proceed.
     pub fn mark_defaulted(env: Env, caller: Address, loan_id: u32) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::assert_not_paused(&env);
@@ -1818,14 +1841,12 @@ impl LendingContract {
         }
 
         // Check if loan is eligible for liquidation (respects 12-hour grace period)
-        if !Self::check_liquidation_eligibility(env.clone(), loan_id) {
+        if !Self::liquidation_eligibility(&env, loan_id) {
             panic!("Loan is not eligible for liquidation yet - grace period active or health factor is healthy");
         }
 
         loan.status = LoanStatus::Defaulted;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         Self::remove_active_loan_id(&env, &loan.borrower, loan_id);
 
         // Clean up grace period tracking since loan is now defaulted
@@ -1857,13 +1878,13 @@ impl LendingContract {
         let paid_before = loan.total_due - loan.remaining_due;
         let paid_after = paid_before + amount.min(loan.remaining_due);
         let key = DataKey::LoanAccruedFee(loan.id);
-        let accrued: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        let accrued: i128 = runtime::persistent(env).get(&key).unwrap_or(0);
         let earned = (fee_at(paid_after) - fee_at(paid_before)).min(loan.platform_fee - accrued);
         if earned > 0 {
             let uncollected = Self::get_uncollected_fees(env.clone())
                 .checked_add(earned)
                 .expect("Overflow adding settled fees");
-            env.storage().persistent().set(&key, &(accrued + earned));
+            runtime::persistent(env).set(&key, &(accrued + earned));
             env.storage()
                 .instance()
                 .set(&DataKey::SettledFeeAccounting, &true);
@@ -1883,7 +1904,8 @@ impl LendingContract {
     /// collateral backing is preserved. Marked via `LoanSettled` so a settled
     /// loan cannot be re-settled against future borrower deposits.
     pub fn settle_defaulted_loan(env: Env, caller: Address, loan_id: u32) {
-        Self::assert_not_reentrant(&env);
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::assert_not_paused(&env);
@@ -1892,7 +1914,7 @@ impl LendingContract {
         if loan.status != LoanStatus::Defaulted {
             panic!("Only DEFAULTED loans can be settled");
         }
-        if env.storage().persistent().has(&DataKey::LoanSettled(loan_id)) {
+        if runtime::persistent(&env).has(&DataKey::LoanSettled(loan_id)) {
             panic!("Defaulted loan has already been settled");
         }
         if loan.lender == env.current_contract_address() {
@@ -1900,10 +1922,7 @@ impl LendingContract {
         }
 
         let key = DataKey::UserCollateral(loan.borrower.clone());
-        let entries: Vec<CollateralEntry> = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let entries: Vec<CollateralEntry> = runtime::persistent(&env).get(&key)
             .unwrap_or(Vec::new(&env));
         if entries.is_empty() {
             panic!("No collateral available to settle defaulted loan");
@@ -1958,13 +1977,11 @@ impl LendingContract {
             }
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::LoanSettled(loan_id), &true);
+        runtime::persistent(&env).set(&DataKey::LoanSettled(loan_id), &true);
         if remaining_entries.is_empty() {
             env.storage().persistent().remove(&key);
         } else {
-            env.storage().persistent().set(&key, &remaining_entries);
+            runtime::persistent(&env).set(&key, &remaining_entries);
         }
     }
 
@@ -1973,6 +1990,7 @@ impl LendingContract {
     /// Borrower switches their loan between Fixed and Floating rate models.
     /// Charges a 0.5% fee on remaining debt and enforces a 24h cooldown.
     pub fn switch_rate_model(env: Env, borrower: Address, loan_id: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         borrower.require_auth();
 
@@ -1986,10 +2004,7 @@ impl LendingContract {
 
         // Enforce cooldown
         let now = env.ledger().timestamp();
-        let last_switch: u64 = env
-            .storage()
-            .persistent()
-            .get(&DataKey::RateSwitchCooldown(loan_id))
+        let last_switch: u64 = runtime::persistent(&env).get(&DataKey::RateSwitchCooldown(loan_id))
             .unwrap_or(0);
         if last_switch > 0 && (now - last_switch) < RATE_SWITCH_COOLDOWN_SECS {
             panic!("Rate switch cooldown not elapsed (24h required)");
@@ -2017,12 +2032,8 @@ impl LendingContract {
         };
         loan.last_rate_update = now;
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
-        env.storage()
-            .persistent()
-            .set(&DataKey::RateSwitchCooldown(loan_id), &now);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::RateSwitchCooldown(loan_id), &now);
 
         env.events().publish(
             (symbol_short!("loan"), symbol_short!("rswitch")),
@@ -2033,6 +2044,7 @@ impl LendingContract {
     /// Admin updates the floating rate for a loan (called on state-changing interactions).
     /// Only applies to Floating-rate loans. Recalculates remaining interest.
     pub fn update_floating_rate(env: Env, caller: Address, loan_id: u32, new_rate_bps: u32) {
+        runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
@@ -2073,9 +2085,7 @@ impl LendingContract {
         loan.interest_rate_bps = new_rate_bps;
         loan.last_rate_update = now;
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Loan(loan_id), &loan);
+        runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
         env.events().publish(
             (symbol_short!("loan"), symbol_short!("ratechg")),
@@ -2086,22 +2096,21 @@ impl LendingContract {
     // ── Queries ───────────────────────────────────────────────────────────────
 
     pub fn get_loan(env: Env, loan_id: u32) -> LoanRecord {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Loan(loan_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Loan(loan_id))
             .expect("Loan not found")
     }
 
     /// Reputation tier snapshotted from the BorrowerReputationContract when
     /// the loan was created (0=None … 4=Platinum). Used for loyalty rewards.
     pub fn get_loan_reputation_tier(env: Env, loan_id: u32) -> u32 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::LoanReputationTier(loan_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::LoanReputationTier(loan_id))
             .unwrap_or(0)
     }
 
     pub fn get_loan_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::LoanCount)
@@ -2115,12 +2124,14 @@ impl LendingContract {
 
     /// Check whether a loan is overdue.
     pub fn is_overdue(env: Env, loan_id: u32) -> bool {
+        runtime::extend_instance(&env);
         let loan = Self::get_loan(env.clone(), loan_id);
         loan.status == LoanStatus::Active && env.ledger().timestamp() > loan.due_at
     }
 
     /// Days overdue (0 if not overdue yet).
     pub fn days_overdue(env: Env, loan_id: u32) -> u64 {
+        runtime::extend_instance(&env);
         let loan = Self::get_loan(env.clone(), loan_id);
         let now = env.ledger().timestamp();
         if loan.status == LoanStatus::Active && now > loan.due_at {
@@ -2131,16 +2142,14 @@ impl LendingContract {
     }
 
     pub fn get_payment_count(env: Env, loan_id: u32) -> u32 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::PaymentCount(loan_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::PaymentCount(loan_id))
             .unwrap_or(0)
     }
 
     pub fn get_payment(env: Env, loan_id: u32, payment_index: u32) -> PaymentRecord {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Payment(loan_id, payment_index))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Payment(loan_id, payment_index))
             .expect("Payment not found")
     }
 
@@ -2180,40 +2189,36 @@ impl LendingContract {
 
     /// Number of loans a borrower has created.
     pub fn get_borrower_loan_count(env: Env, borrower: Address) -> u32 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::BorrowerLoanCount(borrower))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::BorrowerLoanCount(borrower))
             .unwrap_or(0)
     }
 
     /// Loan ID at a given index for a borrower (0-based).
     pub fn get_borrower_loan_at(env: Env, borrower: Address, index: u32) -> u32 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::BorrowerLoanAt(borrower, index))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::BorrowerLoanAt(borrower, index))
             .expect("Index out of bounds")
     }
 
     /// Number of loans a lender has approved.
     pub fn get_lender_loan_count(env: Env, lender: Address) -> u32 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::LenderLoanCount(lender))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::LenderLoanCount(lender))
             .unwrap_or(0)
     }
 
     /// Loan ID at a given index for a lender (0-based).
     pub fn get_lender_loan_at(env: Env, lender: Address, index: u32) -> u32 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::LenderLoanAt(lender, index))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::LenderLoanAt(lender, index))
             .expect("Index out of bounds")
     }
 
     /// Get the total active debt for a borrower across all their active loans.
     /// Used to enforce collateralization on withdrawal.
     fn get_total_active_debt_of_borrower(env: &Env, borrower: &Address) -> i128 {
-        let loans: Vec<u32> = env.storage().persistent().get(&DataKey::ActiveLoans(borrower.clone())).unwrap_or(Vec::new(env));
+        let loans: Vec<u32> = runtime::persistent(env).get(&DataKey::ActiveLoans(borrower.clone())).unwrap_or(Vec::new(env));
         let mut total_debt: i128 = 0;
         for loan_id in loans.iter() {
             let loan = Self::get_loan(env.clone(), loan_id);
@@ -2233,7 +2238,7 @@ impl LendingContract {
     /// liquidation keeps using `get_total_active_debt_of_borrower`, so an
     /// unfunded request can never make a borrower liquidatable.
     fn get_total_encumbered_debt_of_borrower(env: &Env, borrower: &Address) -> i128 {
-        let loans: Vec<u32> = env.storage().persistent().get(&DataKey::ActiveLoans(borrower.clone())).unwrap_or(Vec::new(env));
+        let loans: Vec<u32> = runtime::persistent(env).get(&DataKey::ActiveLoans(borrower.clone())).unwrap_or(Vec::new(env));
         let mut total_debt: i128 = 0;
         for loan_id in loans.iter() {
             let loan = Self::get_loan(env.clone(), loan_id);
@@ -2253,6 +2258,7 @@ impl LendingContract {
     /// and Active loans). Collateral can only be withdrawn while the
     /// remaining borrowing power stays at or above this amount.
     pub fn get_encumbered_debt(env: Env, borrower: Address) -> i128 {
+        runtime::extend_instance(&env);
         Self::get_total_encumbered_debt_of_borrower(&env, &borrower)
     }
 
@@ -2267,6 +2273,7 @@ impl LendingContract {
     /// Example: If borrowing_power = 100 XLM and debt = 80 XLM,
     /// health_factor = (100 * 10_000) / 80 = 12_500 (1.25x)
     pub fn get_health_factor(env: Env, borrower: Address) -> u32 {
+        runtime::extend_instance(&env);
         let total_debt = Self::get_total_active_debt_of_borrower(&env, &borrower);
         
         // No debt means infinitely healthy
@@ -2310,6 +2317,12 @@ impl LendingContract {
     /// 
     /// This gives borrowers time to top up collateral before liquidation.
     pub fn check_liquidation_eligibility(env: Env, loan_id: u32) -> bool {
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
+        Self::liquidation_eligibility(&env, loan_id)
+    }
+
+    fn liquidation_eligibility(env: &Env, loan_id: u32) -> bool {
         let loan = Self::get_loan(env.clone(), loan_id);
         
         // Only active loans can be liquidated
@@ -2322,7 +2335,7 @@ impl LendingContract {
         // If health factor >= 1.0 (10_000 bps), position is healthy
         if health_factor >= 10_000 {
             // Clear any existing grace period since position is now healthy
-            if env.storage().persistent().has(&DataKey::GracePeriodStart(loan_id)) {
+            if runtime::persistent(env).has(&DataKey::GracePeriodStart(loan_id)) {
                 env.storage().persistent().remove(&DataKey::GracePeriodStart(loan_id));
             }
             return false;
@@ -2330,17 +2343,13 @@ impl LendingContract {
         
         // Health factor < 1.0, check grace period
         let now = env.ledger().timestamp();
-        let grace_start: Option<u64> = env
-            .storage()
-            .persistent()
+        let grace_start: Option<u64> = runtime::persistent(env)
             .get(&DataKey::GracePeriodStart(loan_id));
         
         match grace_start {
             None => {
                 // First time undercollateralized - start grace period
-                env.storage()
-                    .persistent()
-                    .set(&DataKey::GracePeriodStart(loan_id), &now);
+                runtime::persistent(env).set(&DataKey::GracePeriodStart(loan_id), &now);
                 
                 // Emit grace period start event
                 env.events().publish(
@@ -2547,23 +2556,21 @@ impl LendingContract {
 
     fn store_borrower_loan_id(env: &Env, borrower: &Address, loan_id: u32) {
         let count_key = DataKey::BorrowerLoanCount(borrower.clone());
-        let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
-        env.storage()
-            .persistent()
-            .set(&DataKey::BorrowerLoanAt(borrower.clone(), count), &loan_id);
-        env.storage().persistent().set(&count_key, &(count + 1));
+        let count: u32 = runtime::persistent(env).get(&count_key).unwrap_or(0);
+        runtime::persistent(env).set(&DataKey::BorrowerLoanAt(borrower.clone(), count), &loan_id);
+        runtime::persistent(env).set(&count_key, &(count + 1));
     }
 
     fn add_active_loan_id(env: &Env, borrower: &Address, loan_id: u32) {
         let key = DataKey::ActiveLoans(borrower.clone());
-        let mut loans: Vec<u32> = env.storage().persistent().get(&key).unwrap_or(Vec::new(env));
+        let mut loans: Vec<u32> = runtime::persistent(env).get(&key).unwrap_or(Vec::new(env));
         loans.push_back(loan_id);
-        env.storage().persistent().set(&key, &loans);
+        runtime::persistent(env).set(&key, &loans);
     }
 
     fn remove_active_loan_id(env: &Env, borrower: &Address, loan_id: u32) {
         let key = DataKey::ActiveLoans(borrower.clone());
-        let mut loans: Vec<u32> = env.storage().persistent().get(&key).unwrap_or(Vec::new(env));
+        let mut loans: Vec<u32> = runtime::persistent(env).get(&key).unwrap_or(Vec::new(env));
         let mut index = 0;
         while index < loans.len() {
             if loans.get(index) == Some(loan_id) {
@@ -2572,16 +2579,14 @@ impl LendingContract {
             }
             index += 1;
         }
-        env.storage().persistent().set(&key, &loans);
+        runtime::persistent(env).set(&key, &loans);
     }
 
     fn push_loan_id_for_lender(env: &Env, lender: &Address, loan_id: u32) {
         let count_key = DataKey::LenderLoanCount(lender.clone());
-        let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
-        env.storage()
-            .persistent()
-            .set(&DataKey::LenderLoanAt(lender.clone(), count), &loan_id);
-        env.storage().persistent().set(&count_key, &(count + 1));
+        let count: u32 = runtime::persistent(env).get(&count_key).unwrap_or(0);
+        runtime::persistent(env).set(&DataKey::LenderLoanAt(lender.clone(), count), &loan_id);
+        runtime::persistent(env).set(&count_key, &(count + 1));
     }
 
     fn assert_admin(env: &Env, caller: &Address) {

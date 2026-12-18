@@ -48,7 +48,7 @@ jobs:
           NEXT_PUBLIC_STELLAR_NETWORK: "testnet"
           NEXT_PUBLIC_STELLAR_HORIZON_URL: "https://horizon-testnet.stellar.org"
           NEXT_PUBLIC_ADMIN_ADDRESS: "GAJRNUO6HSMQG4FNHNWQVRXJZJZ7QRA7HXPYYB6H5PTA3EAAJXJNZD7U"
-        run: npm run test:e2e
+        run: SESSION_SECRET="$(openssl rand -base64 48)" npm run test:e2e
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v4

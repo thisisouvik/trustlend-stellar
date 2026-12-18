@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { rpc, xdr, scValToNative } from "@stellar/stellar-sdk";
 import { getDb } from "@/lib/db/client";
 import { webhookEndpoints } from "@/lib/db/schema";
+import { postWebhook } from "@/lib/webhooks/destination";
 
 // ─── .env loader ─────────────────────────────────────────────────────────────
 function loadEnv(filePath: string): void {
@@ -114,29 +115,19 @@ async function dispatchWebhooks(topic: string, eventData: Record<string, unknown
     // Basic topic matching: 'all' or exact match
     if (hook.topic !== "all" && hook.topic !== topic) continue;
     
-    if (hook.platform === "discord") {
-      fetch(hook.url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(discordPayload)
-      }).catch(err => console.error(`Failed to send to Discord webhook ${hook.name}:`, err.message));
-    } else if (hook.platform === "telegram") {
-      // Typically telegram webhook url looks like: https://api.telegram.org/bot<token>/sendMessage
-      // The admin needs to manage the exact sendMessage URL in the database or we can expect the bot token
-      // Assuming they provide the full api.telegram.org/... URL
-      const payload = { ...telegramPayload, chat_id: hook.topic }; // chat_id logic would be needed but let's assume URL includes it or we don't have it, wait. Actually let's assume the hook url handles it or they deploy standard webhook reciever
-      fetch(hook.url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(telegramPayload)
-      }).catch(err => console.error(`Failed to send to Telegram webhook ${hook.name}:`, err.message));
-    } else if (hook.platform === "slack" || hook.platform === "custom") {
-      // Default JSON payload
-      fetch(hook.url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic, data: eventData })
-      }).catch(err => console.error(`Failed to send to ${hook.platform} webhook ${hook.name}:`, err.message));
+    const payloads = {
+      discord: discordPayload,
+      telegram: telegramPayload,
+      slack: { topic, data: eventData },
+      custom: { topic, data: eventData },
+    };
+    const payload = Object.hasOwn(payloads, hook.platform)
+      ? payloads[hook.platform as keyof typeof payloads]
+      : undefined;
+    if (payload) {
+      void postWebhook(hook.url, payload).catch(() => {
+        console.error("Webhook delivery failed for %s (%s)", hook.name, hook.platform);
+      });
     }
   }
 }

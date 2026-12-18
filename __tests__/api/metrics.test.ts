@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/metrics/route";
 
@@ -9,10 +9,64 @@ vi.mock("@/lib/monitoring/metrics", () => ({
   generateMetricsResponse: () => mockGenerateMetricsResponse(),
 }));
 
+vi.mock("@/lib/rate-limit", () => ({
+  enforceRouteRateLimit: vi.fn().mockResolvedValue(null),
+}));
+
+function authorizedRequest() {
+  return new NextRequest("http://localhost/api/metrics", {
+    headers: { authorization: "Bearer scrape-token" },
+  });
+}
+
 describe("GET /api/metrics", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGenerateMetricsResponse.mockReset();
+    vi.stubEnv("METRICS_BEARER_TOKEN", "scrape-token");
+    vi.stubEnv("ADMIN_SECRET_KEY", "admin-secret");
+    vi.stubEnv("RATE_LIMIT_WHITELIST", "");
+    vi.stubEnv("METRICS_TRUSTED_IP_HEADER", "");
+    vi.stubEnv("VERCEL", "");
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("returns 401 before generating metrics for an anonymous caller", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/metrics"));
+    expect(response.status).toBe(401);
+    expect(mockGenerateMetricsResponse).not.toHaveBeenCalled();
+  });
+
+  it("accepts the admin token only when no dedicated token is configured", async () => {
+    const request = new NextRequest("http://localhost/api/metrics", {
+      headers: { authorization: "Bearer admin-secret" },
+    });
+    expect((await GET(request)).status).toBe(401);
+    vi.stubEnv("METRICS_BEARER_TOKEN", "");
+    mockGenerateMetricsResponse.mockResolvedValue("");
+    expect((await GET(request)).status).toBe(200);
+  });
+
+  it.each(["192.0.2.8", "198.51.100.5", "2001:db8::3"])(
+    "accepts a trusted proxy IP matching the allowlist (%s)",
+    async (ip) => {
+      vi.stubEnv("RATE_LIMIT_WHITELIST", "192.0.2.8,198.51.100.0/24,2001:db8::/48");
+      vi.stubEnv("METRICS_TRUSTED_IP_HEADER", "x-trusted-client-ip");
+      mockGenerateMetricsResponse.mockResolvedValue("");
+      const request = new NextRequest("http://localhost/api/metrics", {
+        headers: { "x-trusted-client-ip": ip },
+      });
+      expect((await GET(request)).status).toBe(200);
+    },
+  );
+
+  it("rejects a forwarded IP without a trusted proxy configuration", async () => {
+    vi.stubEnv("RATE_LIMIT_WHITELIST", "192.0.2.8");
+    const request = new NextRequest("http://localhost/api/metrics", {
+      headers: { "x-forwarded-for": "192.0.2.8" },
+    });
+    expect((await GET(request)).status).toBe(401);
   });
 
   it("returns 200 with prometheus content-type on success", async () => {
@@ -28,7 +82,7 @@ describe("GET /api/metrics", () => {
 
     mockGenerateMetricsResponse.mockResolvedValue(fakeMetrics);
 
-    const response = await GET(new NextRequest("http://localhost/api/metrics"));
+    const response = await GET(authorizedRequest());
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
@@ -51,7 +105,7 @@ describe("GET /api/metrics", () => {
 
     mockGenerateMetricsResponse.mockResolvedValue(metricsBlock);
 
-    const response = await GET(new NextRequest("http://localhost/api/metrics"));
+    const response = await GET(authorizedRequest());
     const text = await response.text();
 
     // Every line should be valid Prometheus exposition format:
@@ -69,7 +123,7 @@ describe("GET /api/metrics", () => {
   it("returns 500 when metrics generation fails", async () => {
     mockGenerateMetricsResponse.mockRejectedValue(new Error("Registry error"));
 
-    const response = await GET(new NextRequest("http://localhost/api/metrics"));
+    const response = await GET(authorizedRequest());
 
     expect(response.status).toBe(500);
 
@@ -80,7 +134,7 @@ describe("GET /api/metrics", () => {
   it("returns 500 with generic message when non-error is thrown", async () => {
     mockGenerateMetricsResponse.mockRejectedValue("string error");
 
-    const response = await GET(new NextRequest("http://localhost/api/metrics"));
+    const response = await GET(authorizedRequest());
 
     expect(response.status).toBe(500);
 
@@ -100,7 +154,7 @@ describe("GET /api/metrics", () => {
 
     mockGenerateMetricsResponse.mockResolvedValue(metricsWithMemory);
 
-    const response = await GET(new NextRequest("http://localhost/api/metrics"));
+    const response = await GET(authorizedRequest());
     const text = await response.text();
 
     expect(text).toContain('memory_type="rss"');
@@ -112,7 +166,7 @@ describe("GET /api/metrics", () => {
   it("handles empty metrics gracefully", async () => {
     mockGenerateMetricsResponse.mockResolvedValue("");
 
-    const response = await GET(new NextRequest("http://localhost/api/metrics"));
+    const response = await GET(authorizedRequest());
 
     expect(response.status).toBe(200);
 

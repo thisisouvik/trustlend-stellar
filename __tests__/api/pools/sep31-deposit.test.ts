@@ -14,6 +14,15 @@ vi.mock("@/lib/stellar/sep31", () => ({
   getSep31Transaction: (...args: unknown[]) => mockGetTransaction(...args),
 }));
 
+vi.mock("drizzle-orm", () => ({ and: vi.fn(), eq: vi.fn() }));
+vi.mock("@/lib/db/schema", () => ({
+  lendingPools: { id: "pool.id", status: "pool.status" },
+  ledgerTransactions: { anchorTxId: "ledger.anchor_tx_id" },
+}));
+vi.mock("@/lib/stellar/sep24-config", () => ({
+  getSep24Config: () => ({ homeDomain: "anchor.example" }),
+}));
+
 import { POST } from "@/app/api/pools/sep31-deposit/route";
 
 const requestBody = {
@@ -47,7 +56,7 @@ describe("POST /api/pools/sep31-deposit", () => {
 
   it("inquires with the anchor and records only matching transactions", async () => {
     const db = createFakeDb();
-    db.queue([{ id: "pool-1" }]).queue([]).queue([{ id: "ledger-1" }]);
+    db.queue([{ id: "pool-1" }]).queue([{ id: "ledger-1" }]);
     mockGetDb.mockReturnValue(db);
 
     const response = await POST(request());
@@ -55,6 +64,15 @@ describe("POST /api/pools/sep31-deposit", () => {
     expect(response.status).toBe(200);
     expect(mockGetTransaction).toHaveBeenCalledWith("https://anchor.example/sep31", "sep10-jwt", "anchor-tx-1");
     expect(db.calls.some((call) => call.method === "insert")).toBe(true);
+  });
+
+  it("returns conflict when registration loses the unique anchor ID insert", async () => {
+    const db = createFakeDb();
+    db.queue([{ id: "pool-1" }]).queue([]);
+    mockGetDb.mockReturnValue(db);
+
+    expect((await POST(request())).status).toBe(409);
+    expect(db.calls.some((call) => call.method === "onConflictDoNothing")).toBe(true);
   });
 
   it.each([

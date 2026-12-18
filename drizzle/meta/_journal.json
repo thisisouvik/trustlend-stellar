@@ -43,6 +43,13 @@
       "when": 1795521600000,
       "tag": "0005_referral_claim_atomicity",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797552000000,
+      "tag": "0006_sep31_anchor_transaction_id",
+      "breakpoints": true
     }
   ]
 }

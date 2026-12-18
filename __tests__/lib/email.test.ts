@@ -16,6 +16,7 @@ function primeUserEmail(email: string | null) {
 }
 
 import {
+  isEmailConfigured,
   isResendConfigured,
   sendLoanApprovedEmail,
   sendLoanFundedEmail,
@@ -26,6 +27,29 @@ import {
   loanFundedTemplate,
   paymentOverdueTemplate,
 } from "@/lib/email/templates";
+
+it("captures loan notifications with Mailpit when self-hosted", async () => {
+  vi.stubEnv("MAILPIT_URL", "http://mailpit:8025");
+  vi.stubEnv("MAILPIT_FROM_EMAIL", "notify@example.test");
+  primeUserEmail("borrower@example.test");
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+  vi.stubGlobal("fetch", fetchMock);
+
+  try {
+    expect(isEmailConfigured()).toBe(true);
+    await sendLoanApprovedEmail({ userId: "user-123", amount: 500, loanId: "loan-456" });
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url.toString()).toBe("http://mailpit:8025/api/v1/send");
+    expect(JSON.parse(String(options?.body))).toMatchObject({
+      From: { Email: "notify@example.test" },
+      To: [{ Email: "borrower@example.test" }],
+      Subject: "Loan Approved",
+    });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 
 describe("Email Templates", () => {
   describe("loanApprovedTemplate", () => {

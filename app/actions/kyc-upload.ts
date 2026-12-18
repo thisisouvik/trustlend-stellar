@@ -2,16 +2,16 @@
 
 /**
  * Server Action: Handle KYC document upload
- * Validates the caller, stores the file in Vercel Blob (private), and records
+ * Validates the caller, stores the file in private object storage, and records
  * the reference on the caller's profile.
  */
 
 import { randomUUID } from "node:crypto";
-import { put } from "@vercel/blob";
 import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { profiles } from "@/lib/db/schema";
+import { isDocumentStorageConfigured, saveKycDocument } from "@/lib/storage/kyc";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 const FILE_TYPES = [
@@ -63,20 +63,16 @@ export async function uploadKYCDocument(formData: FormData): Promise<{
         error: "Invalid file type. Please upload JPG, PNG, WebP, or PDF.",
       };
     }
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    if (!isDocumentStorageConfigured()) {
       return {
         success: false,
-        error: "Document storage is not configured yet (BLOB_READ_WRITE_TOKEN missing).",
+        error: "Document storage is not configured.",
       };
     }
 
     const filepath = `kyc/${user.id}/government_id_${randomUUID()}.${detected.extensions[0]}`;
 
-    const blob = await put(filepath, file, {
-      access: "private",
-      contentType: detected.mime,
-      addRandomSuffix: false,
-    });
+    const blob = await saveKycDocument(filepath, file, detected.mime);
 
     await db
       .update(profiles)

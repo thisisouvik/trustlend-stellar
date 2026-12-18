@@ -2,7 +2,7 @@ import { and, eq, gt, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { loans } from "@/lib/db/schema";
 import {
-  isResendConfigured,
+  isEmailConfigured,
   sendPaymentOverdueEmail,
 } from "@/lib/email/resend";
 
@@ -176,7 +176,7 @@ export async function runPaymentDueScheduler(
   options?: PaymentDueSchedulerOptions,
 ): Promise<RunResult> {
   const webhookUrl = process.env.WEBHOOK_NOTIFICATION_URL;
-  const emailEnabled = isResendConfigured();
+  const emailEnabled = isEmailConfigured();
   if (!webhookUrl && !emailEnabled) {
     throw new Error("WEBHOOK_NOTIFICATION_URL or Resend email configuration is required");
   }

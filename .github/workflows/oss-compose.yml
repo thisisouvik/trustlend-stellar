@@ -1,0 +1,67 @@
+name: Self-hosted Compose smoke test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/oss-compose.yml"
+      - ".dockerignore"
+      - ".env.oss.example"
+      - "Dockerfile"
+      - "docker-compose*.yml"
+      - "app/healthz/**"
+      - "drizzle/**"
+      - "infra/oss/**"
+      - "lib/db/client.ts"
+      - "lib/services/**"
+      - "lib/storage/**"
+      - "next.config.ts"
+      - "package*.json"
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure the ephemeral stack
+        run: |
+          umask 077
+          cp .env.oss.example .env
+          for name in POSTGRES_ADMIN_PASSWORD POSTGRES_APP_PASSWORD VALKEY_PASSWORD \
+            MINIO_ROOT_PASSWORD S3_SECRET_ACCESS_KEY SESSION_SECRET CRON_SECRET \
+            METRICS_BEARER_TOKEN GRAFANA_ADMIN_PASSWORD
+          do
+            secret=$(openssl rand -hex 48)
+            echo "::add-mask::$secret"
+            sed -i "s/^${name}=.*$/${name}=${secret}/" .env
+          done
+      - name: Boot and verify the stack
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+          docker compose up --build --detach --wait --wait-timeout 240
+          curl --fail --silent --show-error http://127.0.0.1:3000/healthz
+          curl --fail --silent --show-error http://127.0.0.1:3001/api/health
+          curl --fail --silent --show-error http://127.0.0.1:8025/readyz
+          for attempt in {1..12}; do
+            if docker compose exec -T prometheus wget -qO- \
+              'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22trustlend%22%7D' | \
+              jq -e 'any(.data.result[]; .value[1] == "1")'; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 12 ]; then
+              sleep 5
+            fi
+          done
+          exit 1
+      - name: Show failed service logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=100
+      - name: Remove the ephemeral stack
+        if: always()
+        run: docker compose down --volumes

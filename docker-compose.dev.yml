@@ -1,0 +1,22 @@
+services:
+  app:
+    build:
+      target: development
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+    develop:
+      watch:
+        - action: sync
+          path: .
+          target: /app
+          ignore:
+            - package.json
+            - package-lock.json
+            - .npmrc
+            - Dockerfile
+            - docker-compose*.yml
+        - action: rebuild
+          path: package-lock.json
+        - action: rebuild
+          path: package.json

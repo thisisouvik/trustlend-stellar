@@ -1,11 +1,11 @@
-import { get } from "@vercel/blob";
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAdmin, UnauthorizedError } from "@/lib/auth/session";
+import { readKycDocument } from "@/lib/storage/kyc";
 
 /**
  * GET /api/admin/kyc/document?path=kyc/<userId>/<file>
  *
- * Streams a private KYC document from Vercel Blob to an authenticated admin.
+ * Streams a private KYC document from object storage to an authenticated admin.
  * Documents are never public: this route is the only way to view them.
  */
 export async function GET(request: NextRequest) {
@@ -25,8 +25,8 @@ export async function GET(request: NextRequest) {
   const [, ownerId, filename] = document;
 
   try {
-    const result = await get(path, { access: "private", useCache: false });
-    if (!result || !result.stream) {
+    const result = await readKycDocument(path);
+    if (!result) {
       return NextResponse.json({ error: "Document not found" }, { status: 404 });
     }
     console.info(JSON.stringify({
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     }));
     return new Response(result.stream, {
       headers: {
-        "Content-Type": result.blob.contentType ?? "application/octet-stream",
+        "Content-Type": result.contentType ?? "application/octet-stream",
         "Content-Disposition": `inline; filename="${filename}"`,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",

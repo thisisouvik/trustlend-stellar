@@ -95,6 +95,7 @@ export default function nextConfig(phase: string): NextConfig {
   if (phase === PHASE_PRODUCTION_SERVER) validateSessionEnvironment();
 
   return {
+    ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
     async headers() {
       return [
         {

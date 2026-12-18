@@ -97,6 +97,9 @@ pub enum DataKey {
 #[contract]
 pub struct GovernanceContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl GovernanceContract {
     // ── Init / config ──────────────────────────────────────────────────────────
@@ -117,6 +120,7 @@ impl GovernanceContract {
         max_fee_bps: u32,
         timelock_delay_secs: u64,
     ) {
+        runtime::extend_instance(&env);
         if voting_period_secs == 0 {
             panic!("voting_period_secs must be positive");
         }
@@ -139,6 +143,8 @@ impl GovernanceContract {
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let config = Self::config(&env);
         if caller != config.admin {
@@ -148,21 +154,25 @@ impl GovernanceContract {
     }
 
     pub fn get_config(env: Env) -> GovConfig {
+        runtime::extend_instance(&env);
         Self::config(&env)
     }
 
     /// Reputation-weighted voting power of an account (0 if no profile).
     pub fn get_voting_power(env: Env, account: Address) -> i128 {
+        runtime::extend_instance(&env);
         Self::voting_power(&env, &account)
     }
 
     /// Reputation-weighted voting power of an account at a specific ledger sequence.
     pub fn get_voting_power_at(env: Env, account: Address, ledger: u32) -> i128 {
+        runtime::extend_instance(&env);
         Self::voting_power_at(&env, &account, ledger)
     }
 
     /// Whether the execution timelock has elapsed for a passed proposal.
     pub fn is_timelock_expired(env: Env, proposal_id: u32) -> bool {
+        runtime::extend_instance(&env);
         let proposal = Self::get_proposal(env.clone(), proposal_id);
         if proposal.status != ProposalStatus::Passed {
             return false;
@@ -175,6 +185,8 @@ impl GovernanceContract {
     /// Open a proposal to set the platform fee to `new_fee_bps`.
     /// The proposer must hold at least `min_proposer_power` reputation.
     pub fn propose_fee_change(env: Env, proposer: Address, new_fee_bps: u32) -> u32 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         proposer.require_auth();
         let config = Self::config(&env);
 
@@ -209,9 +221,7 @@ impl GovernanceContract {
             eta: 0,
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(id), &proposal);
         env.storage().instance().set(&DataKey::ProposalCount, &id);
 
         env.events().publish(
@@ -226,6 +236,8 @@ impl GovernanceContract {
     /// Cast a reputation-weighted vote on an active proposal.
     /// `support = true` votes for, `false` votes against. One vote per account.
     pub fn vote(env: Env, voter: Address, proposal_id: u32, support: bool) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         voter.require_auth();
 
         let mut proposal = Self::get_proposal(env.clone(), proposal_id);
@@ -237,7 +249,7 @@ impl GovernanceContract {
         }
 
         let vote_key = DataKey::HasVoted(proposal_id, voter.clone());
-        if env.storage().persistent().has(&vote_key) {
+        if runtime::persistent(&env).has(&vote_key) {
             panic!("Account has already voted");
         }
 
@@ -252,10 +264,8 @@ impl GovernanceContract {
             proposal.votes_against += power;
         }
 
-        env.storage().persistent().set(&vote_key, &true);
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(proposal_id), &proposal);
+        runtime::persistent(&env).set(&vote_key, &true);
+        runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
         env.events().publish(
             (symbol_short!("gov"), symbol_short!("vote")),
@@ -267,6 +277,8 @@ impl GovernanceContract {
 
     /// Close voting and tally the result. Callable by anyone after `end_at`.
     pub fn finalize(env: Env, proposal_id: u32) -> ProposalStatus {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let mut proposal = Self::get_proposal(env.clone(), proposal_id);
         if proposal.status != ProposalStatus::Active {
             panic!("Proposal already finalized");
@@ -287,9 +299,7 @@ impl GovernanceContract {
             proposal.status = ProposalStatus::Rejected;
             proposal.eta = 0;
         };
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(proposal_id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
         env.events().publish(
             (symbol_short!("gov"), symbol_short!("final")),
@@ -301,6 +311,8 @@ impl GovernanceContract {
     /// Enact a passed proposal: cross-contract call into the LendingContract to
     /// change the fee. Permissionless — anyone can trigger execution once passed.
     pub fn execute(env: Env, proposal_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let mut proposal = Self::get_proposal(env.clone(), proposal_id);
         if proposal.status != ProposalStatus::Passed {
             panic!("Only PASSED proposals can be executed");
@@ -328,9 +340,7 @@ impl GovernanceContract {
         );
 
         proposal.status = ProposalStatus::Executed;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(proposal_id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
         env.events().publish(
             (symbol_short!("gov"), symbol_short!("execute")),
@@ -341,13 +351,13 @@ impl GovernanceContract {
     // ── Queries ──────────────────────────────────────────────────────────────────
 
     pub fn get_proposal(env: Env, proposal_id: u32) -> Proposal {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Proposal(proposal_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Proposal(proposal_id))
             .expect("Proposal not found")
     }
 
     pub fn get_proposal_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::ProposalCount)
@@ -355,9 +365,8 @@ impl GovernanceContract {
     }
 
     pub fn has_voted(env: Env, proposal_id: u32, account: Address) -> bool {
-        env.storage()
-            .persistent()
-            .has(&DataKey::HasVoted(proposal_id, account))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).has(&DataKey::HasVoted(proposal_id, account))
     }
 
     // ── Private helpers ────────────────────────────────────────────────────────

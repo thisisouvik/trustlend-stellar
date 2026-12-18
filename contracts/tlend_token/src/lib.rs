@@ -47,6 +47,9 @@ pub enum DataKey {
 #[contract]
 pub struct TlendTokenContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl TlendTokenContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -56,6 +59,7 @@ impl TlendTokenContract {
     ///
     /// `decimals`/`name`/`symbol` are immutable token metadata.
     pub fn __constructor(env: Env, admin: Address, decimals: u32, name: String, symbol: String) {
+        runtime::extend_instance(&env);
         if decimals > 18 {
             panic!("Decimals must be <= 18");
         }
@@ -69,6 +73,8 @@ impl TlendTokenContract {
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let admin = Self::read_admin(&env);
         if caller != admin {
@@ -78,6 +84,7 @@ impl TlendTokenContract {
     }
 
     pub fn total_supply(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalSupply)
@@ -98,16 +105,12 @@ impl TlendTokenContract {
     }
 
     fn read_balance(env: &Env, id: &Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Balance(id.clone()))
+        runtime::persistent(env).get(&DataKey::Balance(id.clone()))
             .unwrap_or(0)
     }
 
     fn write_balance(env: &Env, id: &Address, amount: i128) {
-        env.storage()
-            .persistent()
-            .set(&DataKey::Balance(id.clone()), &amount);
+        runtime::persistent(env).set(&DataKey::Balance(id.clone()), &amount);
     }
 
     fn spend_balance(env: &Env, id: &Address, amount: i128) {
@@ -171,10 +174,7 @@ impl TlendTokenContract {
     }
 
     fn check_authorized(env: &Env, id: &Address) {
-        let authorized: bool = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Authorized(id.clone()))
+        let authorized: bool = runtime::persistent(env).get(&DataKey::Authorized(id.clone()))
             .unwrap_or(true);
         if !authorized {
             panic!("Account is not authorised to hold or transfer TLEND");
@@ -193,10 +193,13 @@ impl TlendTokenContract {
 #[contractimpl]
 impl token::TokenInterface for TlendTokenContract {
     fn allowance(env: Env, from: Address, spender: Address) -> i128 {
+        runtime::extend_instance(&env);
         Self::read_allowance(&env, &from, &spender).amount
     }
 
     fn approve(env: Env, from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         from.require_auth();
         Self::check_non_negative_amount(amount);
 
@@ -208,10 +211,13 @@ impl token::TokenInterface for TlendTokenContract {
     }
 
     fn balance(env: Env, id: Address) -> i128 {
+        runtime::extend_instance(&env);
         Self::read_balance(&env, &id)
     }
 
     fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         from.require_auth();
         Self::check_non_negative_amount(amount);
         Self::check_authorized(&env, &from);
@@ -224,6 +230,8 @@ impl token::TokenInterface for TlendTokenContract {
     }
 
     fn transfer_from(env: Env, spender: Address, from: Address, to: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         spender.require_auth();
         Self::check_non_negative_amount(amount);
         Self::check_authorized(&env, &from);
@@ -237,6 +245,8 @@ impl token::TokenInterface for TlendTokenContract {
     }
 
     fn burn(env: Env, from: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         from.require_auth();
         Self::check_non_negative_amount(amount);
         Self::check_authorized(&env, &from);
@@ -250,6 +260,8 @@ impl token::TokenInterface for TlendTokenContract {
     }
 
     fn burn_from(env: Env, spender: Address, from: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         spender.require_auth();
         Self::check_non_negative_amount(amount);
         Self::check_authorized(&env, &from);
@@ -264,6 +276,7 @@ impl token::TokenInterface for TlendTokenContract {
     }
 
     fn decimals(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Decimals)
@@ -271,6 +284,7 @@ impl token::TokenInterface for TlendTokenContract {
     }
 
     fn name(env: Env) -> String {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Name)
@@ -278,6 +292,7 @@ impl token::TokenInterface for TlendTokenContract {
     }
 
     fn symbol(env: Env) -> String {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Symbol)
@@ -290,6 +305,8 @@ impl token::TokenInterface for TlendTokenContract {
 #[contractimpl]
 impl token::StellarAssetInterface for TlendTokenContract {
     fn set_admin(env: Env, new_admin: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
         admin.require_auth();
 
@@ -299,28 +316,30 @@ impl token::StellarAssetInterface for TlendTokenContract {
     }
 
     fn admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         Self::read_admin(&env)
     }
 
     fn set_authorized(env: Env, id: Address, authorize: bool) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
         admin.require_auth();
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Authorized(id.clone()), &authorize);
+        runtime::persistent(&env).set(&DataKey::Authorized(id.clone()), &authorize);
         env.events()
             .publish((symbol_short!("set_auth"), id), authorize);
     }
 
     fn authorized(env: Env, id: Address) -> bool {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Authorized(id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Authorized(id))
             .unwrap_or(true)
     }
 
     fn mint(env: Env, to: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
         admin.require_auth();
         Self::check_non_negative_amount(amount);
@@ -341,6 +360,8 @@ impl token::StellarAssetInterface for TlendTokenContract {
     }
 
     fn clawback(env: Env, from: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
         admin.require_auth();
         Self::check_non_negative_amount(amount);

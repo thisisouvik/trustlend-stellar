@@ -42,6 +42,9 @@ pub enum DataKey {
 #[contract]
 pub struct TlendAirdropContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl TlendAirdropContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -49,6 +52,7 @@ impl TlendAirdropContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address, token: Address, merkle_root: BytesN<32>) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Token, &token);
         env.storage().instance().set(&DataKey::MerkleRoot, &merkle_root);
@@ -56,6 +60,8 @@ impl TlendAirdropContract {
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let admin = Self::get_admin(env.clone());
         if caller != admin {
@@ -68,6 +74,8 @@ impl TlendAirdropContract {
     /// Does not reset `Claimed` flags — use a fresh contract instance per
     /// round if past claimants must be eligible again.
     pub fn set_merkle_root(env: Env, admin: Address, new_root: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         let stored_admin = Self::get_admin(env.clone());
         if admin != stored_admin {
@@ -78,6 +86,8 @@ impl TlendAirdropContract {
 
     /// Fund the airdrop pool by pulling `amount` TLEND from `admin`.
     pub fn fund(env: Env, admin: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         if amount <= 0 {
             panic!("amount must be positive");
@@ -93,6 +103,8 @@ impl TlendAirdropContract {
     /// Claim `amount` TLEND as `claimant`, proving membership of the
     /// `(claimant, amount)` leaf in the committed Merkle tree.
     pub fn claim(env: Env, claimant: Address, amount: i128, proof: Vec<BytesN<32>>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         claimant.require_auth();
 
         if amount <= 0 {
@@ -115,9 +127,7 @@ impl TlendAirdropContract {
             panic!("Invalid Merkle proof");
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Claimed(claimant.clone()), &true);
+        runtime::persistent(&env).set(&DataKey::Claimed(claimant.clone()), &true);
 
         let token_addr = Self::get_token(env.clone());
         token::Client::new(&env, &token_addr).transfer(
@@ -137,6 +147,8 @@ impl TlendAirdropContract {
     /// Register the multisig admin contract allowed to sweep unclaimed tokens
     /// alongside the admin. Admin only; can be configured once.
     pub fn set_multisig_admin(env: Env, admin: Address, multisig: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         if admin != Self::get_admin(env.clone()) {
             panic!("Unauthorised caller: not admin");
@@ -151,6 +163,8 @@ impl TlendAirdropContract {
     /// can be swept. Admin only. The deadline must be in the future and can
     /// only be extended, so claimants are never cut short.
     pub fn set_claim_deadline(env: Env, admin: Address, deadline: u64) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         if admin != Self::get_admin(env.clone()) {
             panic!("Unauthorised caller: not admin");
@@ -174,6 +188,8 @@ impl TlendAirdropContract {
     /// Recover `amount` unclaimed TLEND to `to` (e.g. the treasury) once the
     /// claim period has ended. Restricted to the admin or the multisig admin.
     pub fn sweep_unclaimed(env: Env, caller: Address, to: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin_or_multisig(&env, &caller);
 
@@ -203,14 +219,17 @@ impl TlendAirdropContract {
     // ── Queries ──────────────────────────────────────────────────────────────
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::Admin).expect("Airdrop contract not initialised")
     }
 
     pub fn get_token(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::Token).expect("Airdrop contract not initialised")
     }
 
     pub fn get_merkle_root(env: Env) -> BytesN<32> {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MerkleRoot)
@@ -218,26 +237,31 @@ impl TlendAirdropContract {
     }
 
     pub fn get_claim_deadline(env: Env) -> Option<u64> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::ClaimDeadline)
     }
 
     pub fn get_multisig_admin(env: Env) -> Option<Address> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::MultisigAdmin)
     }
 
     /// TLEND currently held by the airdrop (unclaimed or not yet allocated).
     pub fn get_unclaimed_balance(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         token::Client::new(&env, &Self::get_token(env.clone()))
             .balance(&env.current_contract_address())
     }
 
     pub fn has_claimed(env: Env, claimant: Address) -> bool {
-        env.storage().persistent().get(&DataKey::Claimed(claimant)).unwrap_or(false)
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Claimed(claimant)).unwrap_or(false)
     }
 
     /// Compute the leaf hash for `(claimant, amount)` — exposed so off-chain
     /// tooling and tests can build a matching Merkle tree.
     pub fn leaf_hash_for(env: Env, claimant: Address, amount: i128) -> BytesN<32> {
+        runtime::extend_instance(&env);
         Self::leaf_hash(&env, &claimant, amount)
     }
 

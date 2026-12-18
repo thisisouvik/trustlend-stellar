@@ -130,6 +130,9 @@ pub enum DataKey {
 #[contract]
 pub struct UsdcLendingPool;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl UsdcLendingPool {
     // ── Initialization ────────────────────────────────────────────────────────
@@ -144,6 +147,7 @@ impl UsdcLendingPool {
     /// * `usdc_token`      – SEP-41 USDC token contract address.
     /// * `annual_yield_bps`– Maximum annual yield in basis-points (e.g. 500 = 5.00 %).
     pub fn __constructor(env: Env, admin: Address, usdc_token: Address, annual_yield_bps: u32) {
+        runtime::extend_instance(&env);
         if annual_yield_bps == 0 {
             panic!("annual_yield_bps must be > 0");
         }
@@ -189,6 +193,8 @@ impl UsdcLendingPool {
     /// * `depositor` – Address making the deposit (must have authorised this call).
     /// * `amount`    – USDC amount to deposit (must be > 0).
     pub fn deposit(env: Env, depositor: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         depositor.require_auth();
         Self::assert_not_paused(&env);
 
@@ -207,9 +213,7 @@ impl UsdcLendingPool {
 
         // Settle earned yield into the new principal so the depositor keeps
         // it. That yield moves from `yield_unclaimed` into principal.
-        let new_principal = match env
-            .storage()
-            .persistent()
+        let new_principal = match runtime::persistent(&env)
             .get::<DataKey, DepositRecord>(&DataKey::Deposit(depositor.clone()))
         {
             Some(existing) => {
@@ -228,7 +232,7 @@ impl UsdcLendingPool {
         let yield_index = pool.yield_index;
         Self::save_pool(&env, &pool);
 
-        env.storage().persistent().set(
+        runtime::persistent(&env).set(
             &DataKey::Deposit(depositor.clone()),
             &DepositRecord {
                 principal: new_principal,
@@ -258,6 +262,8 @@ impl UsdcLendingPool {
     /// * `depositor` – Address to withdraw on behalf of (must have authorised this call).
     /// * `amount`    – Principal to withdraw (must be > 0 and <= current principal).
     pub fn withdraw(env: Env, depositor: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         depositor.require_auth();
         Self::assert_not_paused(&env);
 
@@ -266,10 +272,7 @@ impl UsdcLendingPool {
         }
 
         let key = DataKey::Deposit(depositor.clone());
-        let record: DepositRecord = env
-            .storage()
-            .persistent()
-            .get(&key)
+        let record: DepositRecord = runtime::persistent(&env).get(&key)
             .expect("no deposit found for this address");
 
         if record.principal <= 0 {
@@ -296,7 +299,7 @@ impl UsdcLendingPool {
         } else {
             // Yield up to now has been paid out, so the remaining principal
             // accrues from the current index.
-            env.storage().persistent().set(
+            runtime::persistent(&env).set(
                 &key,
                 &DepositRecord {
                     principal: remaining_principal,
@@ -327,6 +330,8 @@ impl UsdcLendingPool {
     /// * `funder` – Address paying the yield (must have authorised this call).
     /// * `amount` – USDC amount to add to the reserve (must be > 0).
     pub fn fund_yield(env: Env, funder: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         funder.require_auth();
 
         if amount <= 0 {
@@ -354,10 +359,8 @@ impl UsdcLendingPool {
     /// Returns the depositor's current `(principal, accrued_yield)` tuple.
     /// Returns `(0, 0)` if the address has no open deposit.
     pub fn get_deposit(env: Env, depositor: Address) -> (i128, i128) {
-        match env
-            .storage()
-            .persistent()
-            .get::<DataKey, DepositRecord>(&DataKey::Deposit(depositor))
+        runtime::extend_instance(&env);
+        match runtime::persistent(&env).get::<DataKey, DepositRecord>(&DataKey::Deposit(depositor))
         {
             Some(record) => {
                 let pool = Self::accrued_pool(&env);
@@ -370,11 +373,13 @@ impl UsdcLendingPool {
 
     /// Returns the global pool state, with yield accrued up to the current ledger.
     pub fn get_pool_state(env: Env) -> PoolState {
+        runtime::extend_instance(&env);
         Self::accrued_pool(&env)
     }
 
     /// Returns true if the pool is currently paused.
     pub fn is_paused(env: Env) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::IsPaused)
@@ -385,6 +390,8 @@ impl UsdcLendingPool {
 
     /// Pause deposits and withdrawals (admin only).
     pub fn pause(env: Env, admin: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage().instance().set(&DataKey::IsPaused, &true);
@@ -394,6 +401,8 @@ impl UsdcLendingPool {
 
     /// Resume deposits and withdrawals (admin only).
     pub fn unpause(env: Env, admin: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage().instance().set(&DataKey::IsPaused, &false);
@@ -410,6 +419,8 @@ impl UsdcLendingPool {
     /// Yield is accrued at the old rate up to this ledger before the new rate
     /// takes effect.
     pub fn set_yield_rate(env: Env, admin: Address, new_annual_yield_bps: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 

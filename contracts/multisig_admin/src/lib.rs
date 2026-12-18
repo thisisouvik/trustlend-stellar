@@ -97,6 +97,9 @@ pub enum DataKey {
 #[contract]
 pub struct MultiSigAdminContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl MultiSigAdminContract {
     // ── Init ─────────────────────────────────────────────────────────────────────
@@ -110,6 +113,7 @@ impl MultiSigAdminContract {
     /// changes thereafter go through `propose`/`approve`/`execute`
     /// (`AddSigner` / `RemoveSigner` / `SetThreshold`).
     pub fn __constructor(env: Env, signers: Vec<Address>, threshold: u32) {
+        runtime::extend_instance(&env);
         if signers.is_empty() {
             panic!("At least one signer is required");
         }
@@ -132,6 +136,8 @@ impl MultiSigAdminContract {
     /// Upgrade this multisig contract's code while preserving its storage.
     /// This requires a successful self-proposal (`UpgradeContract` targeting this contract's ID).
     pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         env.current_contract_address().require_auth();
         env.deployer().update_current_contract_wasm(new_wasm_hash);
     }
@@ -139,10 +145,12 @@ impl MultiSigAdminContract {
     // ── Reads ────────────────────────────────────────────────────────────────────
 
     pub fn get_signers(env: Env) -> Vec<Address> {
+        runtime::extend_instance(&env);
         Self::signers(&env)
     }
 
     pub fn get_threshold(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Threshold)
@@ -150,17 +158,18 @@ impl MultiSigAdminContract {
     }
 
     pub fn is_signer(env: Env, who: Address) -> bool {
+        runtime::extend_instance(&env);
         Self::signers(&env).contains(&who)
     }
 
     pub fn get_proposal(env: Env, proposal_id: u32) -> Proposal {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Proposal(proposal_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Proposal(proposal_id))
             .expect("Proposal not found")
     }
 
     pub fn get_proposal_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::ProposalCount)
@@ -168,6 +177,7 @@ impl MultiSigAdminContract {
     }
 
     pub fn has_approved(env: Env, proposal_id: u32, signer: Address) -> bool {
+        runtime::extend_instance(&env);
         Self::get_proposal(env, proposal_id).approvals.contains(&signer)
     }
 
@@ -176,6 +186,8 @@ impl MultiSigAdminContract {
     /// Any registered signer may open a proposal. Proposing counts as that
     /// signer's own first approval.
     pub fn propose(env: Env, proposer: Address, action: AdminAction) -> u32 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         proposer.require_auth();
         Self::assert_signer(&env, &proposer);
 
@@ -197,7 +209,7 @@ impl MultiSigAdminContract {
             created_at: env.ledger().timestamp(),
             status: ProposalStatus::Active,
         };
-        env.storage().persistent().set(&DataKey::Proposal(id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(id), &proposal);
         env.storage().instance().set(&DataKey::ProposalCount, &id);
 
         env.events()
@@ -207,6 +219,8 @@ impl MultiSigAdminContract {
 
     /// Record a distinct signer's approval of an active proposal.
     pub fn approve(env: Env, signer: Address, proposal_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         signer.require_auth();
         Self::assert_signer(&env, &signer);
 
@@ -219,9 +233,7 @@ impl MultiSigAdminContract {
         }
 
         proposal.approvals.push_back(signer.clone());
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(proposal_id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
         env.events().publish(
             (symbol_short!("msig"), symbol_short!("approve")),
@@ -231,6 +243,8 @@ impl MultiSigAdminContract {
 
     /// Let a signer withdraw their approval before execution.
     pub fn revoke_approval(env: Env, signer: Address, proposal_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         signer.require_auth();
 
         let mut proposal = Self::get_proposal(env.clone(), proposal_id);
@@ -246,13 +260,13 @@ impl MultiSigAdminContract {
             None => panic!("Signer has not approved this proposal"),
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(proposal_id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
     }
 
     /// The original proposer may cancel their own still-active proposal.
     pub fn cancel(env: Env, caller: Address, proposal_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
 
         let mut proposal = Self::get_proposal(env.clone(), proposal_id);
@@ -264,9 +278,7 @@ impl MultiSigAdminContract {
         }
 
         proposal.status = ProposalStatus::Cancelled;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(proposal_id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
     }
 
     // ── Execution ──────────────────────────────────────────────────────────────────
@@ -275,6 +287,8 @@ impl MultiSigAdminContract {
     /// Permissionless trigger — anyone may call this, but it only succeeds if
     /// enough DISTINCT registered signers have approved.
     pub fn execute(env: Env, proposal_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let mut proposal = Self::get_proposal(env.clone(), proposal_id);
         if proposal.status != ProposalStatus::Active {
             panic!("Proposal is not active");
@@ -288,9 +302,7 @@ impl MultiSigAdminContract {
         Self::dispatch(&env, &proposal.action);
 
         proposal.status = ProposalStatus::Executed;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Proposal(proposal_id), &proposal);
+        runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
         env.events()
             .publish((symbol_short!("msig"), symbol_short!("exec")), proposal_id);

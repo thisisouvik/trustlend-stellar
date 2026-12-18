@@ -1,4 +1,6 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_SERVER } from "next/constants";
+import { validateSessionEnvironment } from "./lib/auth/session-config";
 
 /**
  * Origins the WalletConnect v2 stack talks to when a user connects a mobile
@@ -25,31 +27,54 @@ const WALLET_IMG_SRC = [
   "https://stellar.creit.tech",
 ];
 
+function configuredOrigins(name: string, value?: string): string[] {
+  return (value ?? "").split(",").map((entry) => entry.trim()).filter(Boolean).map((entry) => {
+    try {
+      const endpoint = new URL(entry);
+      if (
+        !["https:", "wss:", "http:", "ws:"].includes(endpoint.protocol)
+        || endpoint.username
+        || endpoint.password
+        || !/^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])$/i.test(endpoint.hostname)
+      ) {
+        throw new Error();
+      }
+      return endpoint.origin;
+    } catch {
+      throw new Error(`${name} must contain valid HTTP(S) or WS(S) URLs without credentials`);
+    }
+  });
+}
+
+function contentSecurityPolicy(isDevelopment: boolean) {
+  const env = process.env;
+  const connectOrigins = new Set([
+    ...configuredOrigins("NEXT_PUBLIC_STELLAR_HORIZON_URL",
+      env.NEXT_PUBLIC_STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org"),
+    ...configuredOrigins("NEXT_PUBLIC_SOROBAN_RPC_URL",
+      env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org"),
+    ...configuredOrigins("NEXT_PUBLIC_STELLAR_FRIENDBOT_URL",
+      env.NEXT_PUBLIC_STELLAR_FRIENDBOT_URL ?? "https://friendbot.stellar.org"),
+    ...configuredOrigins("NEXT_PUBLIC_EVM_RPC_URL", env.NEXT_PUBLIC_EVM_RPC_URL),
+    ...configuredOrigins("NEXT_PUBLIC_SOLANA_RPC_URL", env.NEXT_PUBLIC_SOLANA_RPC_URL),
+    ...configuredOrigins("NEXT_PUBLIC_WALLETCONNECT_RELAY_URL", env.NEXT_PUBLIC_WALLETCONNECT_RELAY_URL),
+    ...WALLET_CONNECT_CONNECT_SRC,
+  ]);
+  const devEval = isDevelopment ? " 'unsafe-eval'" : "";
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${devEval}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    ["connect-src 'self'", ...connectOrigins].join(" "),
+    ["img-src 'self' data: blob:", ...WALLET_IMG_SRC].join(" "),
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; ");
+}
+
 const securityHeaders = [
-  // Content Security Policy — restricts where resources can load from
-  {
-    key: "Content-Security-Policy",
-    value: [
-      "default-src 'self'",
-      // Next.js needs 'unsafe-inline' for its inline styles; nonces would be ideal but require extra infra
-      "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com",
-      // Stellar APIs + the WalletConnect relay. The database is only reached
-      // server-side, so no DB host is needed here.
-      [
-        "connect-src 'self'",
-        "https://horizon-testnet.stellar.org",
-        "https://soroban-testnet.stellar.org",
-        "https://friendbot.stellar.org",
-        ...WALLET_CONNECT_CONNECT_SRC,
-      ].join(" "),
-      ["img-src 'self' data: blob:", ...WALLET_IMG_SRC].join(" "),
-      "frame-ancestors 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-    ].join("; "),
-  },
   // Prevent clickjacking — only allow iframes from same origin
   { key: "X-Frame-Options", value: "DENY" },
   // Prevent MIME type sniffing attacks
@@ -64,16 +89,25 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains; preload" },
 ];
 
-const nextConfig: NextConfig = {
-  async headers() {
-    return [
-      {
-        // Apply to all routes
-        source: "/(.*)",
-        headers: securityHeaders,
-      },
-    ];
-  },
-};
+export default function nextConfig(phase: string): NextConfig {
+  // next start loads the config before it can serve requests. The startup
+  // hook also validates deployments that load a precompiled config.
+  if (phase === PHASE_PRODUCTION_SERVER) validateSessionEnvironment();
 
-export default nextConfig;
+  return {
+    async headers() {
+      return [
+        {
+          source: "/(.*)",
+          headers: [
+            {
+              key: "Content-Security-Policy",
+              value: contentSecurityPolicy(phase === PHASE_DEVELOPMENT_SERVER),
+            },
+            ...securityHeaders,
+          ],
+        },
+      ];
+    },
+  };
+}

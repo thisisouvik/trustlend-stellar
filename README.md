@@ -132,6 +132,9 @@ See [docs/](docs/) for detailed design notes on each subsystem.
 
 ## Quick start
 
+To run the application and its supporting services on a single host, see the
+[Docker Compose self-hosting guide](docs/self-hosting.md).
+
 ```bash
 git clone https://github.com/thisisouvik/trustlend-stellar.git
 cd trustlend-stellar

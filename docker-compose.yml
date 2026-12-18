@@ -1,0 +1,271 @@
+name: trustlend
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-public-environment: &public-environment
+  NEXT_PUBLIC_ADMIN_ADDRESS: "${NEXT_PUBLIC_ADMIN_ADDRESS:-}"
+  NEXT_PUBLIC_AUTO_COMPOUND_VAULT_CONTRACT_ID: "${NEXT_PUBLIC_AUTO_COMPOUND_VAULT_CONTRACT_ID:-}"
+  NEXT_PUBLIC_BORROWER_LOYALTY_CONTRACT_ID: "${NEXT_PUBLIC_BORROWER_LOYALTY_CONTRACT_ID:-}"
+  NEXT_PUBLIC_DEFAULT_CONTRACT_ID: "${NEXT_PUBLIC_DEFAULT_CONTRACT_ID:-}"
+  NEXT_PUBLIC_ESCROW_CONTRACT_ID: "${NEXT_PUBLIC_ESCROW_CONTRACT_ID:-}"
+  NEXT_PUBLIC_EVM_RPC_URL: "${NEXT_PUBLIC_EVM_RPC_URL:-}"
+  NEXT_PUBLIC_GOVERNANCE_CONTRACT_ID: "${NEXT_PUBLIC_GOVERNANCE_CONTRACT_ID:-}"
+  NEXT_PUBLIC_LENDING_CONTRACT_ID: "${NEXT_PUBLIC_LENDING_CONTRACT_ID:-}"
+  NEXT_PUBLIC_LIQUIDATION_AUCTION_CONTRACT_ID: "${NEXT_PUBLIC_LIQUIDATION_AUCTION_CONTRACT_ID:-}"
+  NEXT_PUBLIC_MULTISIG_ADMIN_CONTRACT_ID: "${NEXT_PUBLIC_MULTISIG_ADMIN_CONTRACT_ID:-}"
+  NEXT_PUBLIC_ONCHAIN_LOAN_LIFECYCLE: "${NEXT_PUBLIC_ONCHAIN_LOAN_LIFECYCLE:-}"
+  NEXT_PUBLIC_PLATFORM_STELLAR_ADDRESS: "${NEXT_PUBLIC_PLATFORM_STELLAR_ADDRESS:-}"
+  NEXT_PUBLIC_POOLED_LENDING_CONTRACT_ID: "${NEXT_PUBLIC_POOLED_LENDING_CONTRACT_ID:-}"
+  NEXT_PUBLIC_REFERRAL_REWARDS_CONTRACT_ID: "${NEXT_PUBLIC_REFERRAL_REWARDS_CONTRACT_ID:-}"
+  NEXT_PUBLIC_REPUTATION_CONTRACT_ID: "${NEXT_PUBLIC_REPUTATION_CONTRACT_ID:-}"
+  NEXT_PUBLIC_SEP24_ANCHOR_HOME_DOMAIN: "${NEXT_PUBLIC_SEP24_ANCHOR_HOME_DOMAIN:-}"
+  NEXT_PUBLIC_SEP24_ASSET_CODE: "${NEXT_PUBLIC_SEP24_ASSET_CODE:-}"
+  NEXT_PUBLIC_SEP24_ASSET_ISSUER: "${NEXT_PUBLIC_SEP24_ASSET_ISSUER:-}"
+  NEXT_PUBLIC_SITE_URL: "${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}"
+  NEXT_PUBLIC_SIWS_DOMAIN: "${NEXT_PUBLIC_SIWS_DOMAIN:-}"
+  NEXT_PUBLIC_SOLANA_RPC_URL: "${NEXT_PUBLIC_SOLANA_RPC_URL:-}"
+  NEXT_PUBLIC_SOROBAN_RPC_URL: "${NEXT_PUBLIC_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}"
+  NEXT_PUBLIC_STELLAR_FRIENDBOT_URL: "${NEXT_PUBLIC_STELLAR_FRIENDBOT_URL:-}"
+  NEXT_PUBLIC_STELLAR_HORIZON_URL: "${NEXT_PUBLIC_STELLAR_HORIZON_URL:-https://horizon-testnet.stellar.org}"
+  NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE: "${NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE:-Test SDF Network ; September 2015}"
+  NEXT_PUBLIC_TLEND_TOKEN_CONTRACT_ID: "${NEXT_PUBLIC_TLEND_TOKEN_CONTRACT_ID:-}"
+  NEXT_PUBLIC_TREASURY_CONTRACT_ID: "${NEXT_PUBLIC_TREASURY_CONTRACT_ID:-}"
+  NEXT_PUBLIC_USDC_CONTRACT_ID: "${NEXT_PUBLIC_USDC_CONTRACT_ID:-}"
+  NEXT_PUBLIC_USDC_LENDING_POOL_CONTRACT_ID: "${NEXT_PUBLIC_USDC_LENDING_POOL_CONTRACT_ID:-}"
+  NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "${NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID:-}"
+  NEXT_PUBLIC_WALLETCONNECT_RELAY_URL: "${NEXT_PUBLIC_WALLETCONNECT_RELAY_URL:-}"
+  NEXT_PUBLIC_ZK_CREDIT_VERIFIER_CONTRACT_ID: "${NEXT_PUBLIC_ZK_CREDIT_VERIFIER_CONTRACT_ID:-}"
+
+services:
+  postgres:
+    <<: *service-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: trustlend
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/oss/init-postgres.sh:/docker-entrypoint-initdb.d/10-trustlend.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "trustlend"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  pgbouncer:
+    <<: *service-defaults
+    image: edoburu/pgbouncer:v1.26.0-p0
+    environment:
+      DB_HOST: postgres
+      DB_NAME: trustlend
+      DB_USER: trustlend_app
+      DB_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "200"
+      DEFAULT_POOL_SIZE: "20"
+      MAX_PREPARED_STATEMENTS: "200"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$DB_PASSWORD\" psql -X -h 127.0.0.1 -U trustlend_app -d trustlend -c 'select 1' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      target: migrator
+    environment:
+      DATABASE_URL: "postgres://postgres:${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}@postgres:5432/trustlend"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  valkey:
+    <<: *service-defaults
+    image: valkey/valkey:8-alpine
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+    command: ["sh", "-ec", "exec docker-entrypoint.sh valkey-server --appendonly yes --requirepass \"$$VALKEY_PASSWORD\" --maxmemory 256mb --maxmemory-policy noeviction"]
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -qx PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    <<: *service-defaults
+    build:
+      context: .
+      target: minio
+    environment:
+      HOME: /data
+      MINIO_ROOT_USER: trustlend-root
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  minio-init:
+    build:
+      context: .
+      target: minio-init
+    environment:
+      MINIO_ROOT_USER: trustlend-root
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      S3_BUCKET: trustlend-kyc
+      S3_ACCESS_KEY_ID: trustlend-app
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  mailpit:
+    <<: *service-defaults
+    image: axllent/mailpit:v1.30.7
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    environment:
+      MP_MAX_MESSAGES: "500"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  app:
+    <<: *service-defaults
+    build:
+      context: .
+      target: runtime
+      args: *public-environment
+    init: true
+    environment:
+      <<: *public-environment
+      DATABASE_DRIVER: postgres
+      DATABASE_URL: "postgres://trustlend_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@pgbouncer:5432/trustlend"
+      VALKEY_HOST: valkey
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: trustlend-kyc
+      S3_ACCESS_KEY_ID: trustlend-app
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      MAILPIT_URL: ${MAILPIT_URL-http://mailpit:8025}
+      MAILPIT_FROM_EMAIL: ${MAILPIT_FROM_EMAIL:-notifications@trustlend.test}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
+      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:?Set METRICS_BEARER_TOKEN}
+      TRUSTED_CLIENT_IP_HEADER: x-real-ip
+      PLATFORM_FEE_WALLET: ${PLATFORM_FEE_WALLET:-}
+      PLATFORM_WALLET_SECRET: ${PLATFORM_WALLET_SECRET:-}
+      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:-}
+      ORACLE_SECRET_KEY: ${ORACLE_SECRET_KEY:-}
+      LIQUIDATION_DRY_RUN: ${LIQUIDATION_DRY_RUN:-false}
+      SIWS_SERVER_SECRET: ${SIWS_SERVER_SECRET:-}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz', { signal: AbortSignal.timeout(5000) }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 7s
+      start_period: 30s
+      retries: 10
+
+  worker:
+    <<: *service-defaults
+    build:
+      context: .
+      target: worker
+    init: true
+    environment:
+      APP_INTERNAL_URL: http://app:3000
+      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
+      ENABLE_ONCHAIN_KEEPERS: ${ENABLE_ONCHAIN_KEEPERS:-false}
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  prometheus:
+    <<: *service-defaults
+    image: prom/prometheus:v3.5.0
+    environment:
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:?Set METRICS_BEARER_TOKEN}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$METRICS_BEARER_TOKEN" > /tmp/trustlend-metrics-token
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./infra/oss/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    <<: *service-defaults
+    image: grafana/grafana:12.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infra/oss/grafana/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres-data:
+  valkey-data:
+  minio-data:
+  prometheus-data:
+  grafana-data:

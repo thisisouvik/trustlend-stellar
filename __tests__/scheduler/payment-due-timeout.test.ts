@@ -7,7 +7,7 @@ vi.mock("@/lib/db/client", () => ({
 }));
 
 vi.mock("@/lib/email/resend", () => ({
-  isResendConfigured: () => true,
+  isEmailConfigured: () => true,
   sendPaymentOverdueEmail: vi.fn().mockResolvedValue({ id: "email-1" }),
 }));
 

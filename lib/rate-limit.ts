@@ -1,6 +1,8 @@
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
+import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
+import { upstashRedis } from "@/lib/services/redis";
+import { commandValkey, isValkeyConfigured } from "@/lib/services/valkey";
 
 type WindowUnit = "s" | "m" | "h";
 type WindowString = `${number} ${WindowUnit}`;
@@ -69,14 +71,6 @@ const ROUTE_PATTERN_POLICIES: Array<{ pattern: RegExp; policy: RateLimitPolicy }
 ];
 
 const localWindowStore = new Map<string, { count: number; reset: number }>();
-
-const redis =
-  process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
-    ? new Redis({
-        url: process.env.UPSTASH_REDIS_REST_URL,
-        token: process.env.UPSTASH_REDIS_REST_TOKEN,
-      })
-    : null;
 
 const ratelimiters = new Map<string, Ratelimit>();
 
@@ -160,9 +154,9 @@ async function getUpstashRateLimit(
   const cacheKey = `${bucket}:${policy.limit}:${policy.window}`;
   let limiter = ratelimiters.get(cacheKey);
 
-  if (!limiter && redis) {
+  if (!limiter && upstashRedis) {
     limiter = new Ratelimit({
-      redis,
+      redis: upstashRedis,
       limiter: Ratelimit.fixedWindow(policy.limit, policy.window),
       prefix: `trustlend:ratelimit:${bucket}`,
       analytics: false,
@@ -187,6 +181,33 @@ async function getUpstashRateLimit(
   } catch (error) {
     console.error("Upstash rate limit check failed:", error);
     return null;
+  }
+}
+
+const COUNT_WINDOW = `
+  local count = redis.call('INCR', KEYS[1])
+  if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+  return count
+`;
+
+async function getValkeyRateLimit(identifier: string, policy: RateLimitPolicy): Promise<RateLimitResult> {
+  const now = Date.now();
+  const windowMs = getWindowMs(policy.window);
+  const window = Math.floor(now / windowMs);
+  const reset = (window + 1) * windowMs;
+  const key = `trustlend:ratelimit:${identifier}:${windowMs}:${window}`;
+  try {
+    const count = await commandValkey("EVAL", COUNT_WINDOW, "1", key, String(reset - now));
+    if (typeof count !== "number") throw new Error("Valkey returned an invalid count");
+    return {
+      success: count <= policy.limit,
+      limit: policy.limit,
+      remaining: Math.max(policy.limit - count, 0),
+      reset,
+    };
+  } catch (error) {
+    console.error("Valkey rate limit check failed:", error);
+    return getLocalRateLimit(identifier, policy);
   }
 }
 
@@ -235,6 +256,12 @@ const CLIENT_IP_HEADERS = [
 ] as const;
 
 export function getRequestIdentifier(request: NextRequest): string {
+  const trustedHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+  if (trustedHeader) {
+    const ip = request.headers.get(trustedHeader)?.trim();
+    return ip && isIP(ip) ? ip : "unknown";
+  }
+
   for (const header of CLIENT_IP_HEADERS) {
     const value = request.headers.get(header);
     if (!value) continue;
@@ -279,9 +306,11 @@ async function countAgainstBucket(
   message: string
 ): Promise<NextResponse | null> {
   const identifier = `${bucket}:${subject}`;
-  const result = redis
-    ? await getUpstashRateLimit(identifier, bucket, policy)
-    : getLocalRateLimit(identifier, policy);
+  const result = isValkeyConfigured()
+    ? await getValkeyRateLimit(identifier, policy)
+    : upstashRedis
+      ? await getUpstashRateLimit(identifier, bucket, policy)
+      : getLocalRateLimit(identifier, policy);
 
   if (!result || result.success) {
     return null;

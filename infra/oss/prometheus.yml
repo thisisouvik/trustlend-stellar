@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: trustlend
+    metrics_path: /api/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /tmp/trustlend-metrics-token
+    static_configs:
+      - targets: ["app:3000"]

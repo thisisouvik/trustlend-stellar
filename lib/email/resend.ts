@@ -28,6 +28,10 @@ export function isResendConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL);
 }
 
+export function isEmailConfigured(): boolean {
+  return Boolean(process.env.MAILPIT_URL) || isResendConfigured();
+}
+
 function appUrl(path: string) {
   const base = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
   return new URL(path, base).toString();
@@ -48,6 +52,26 @@ async function getUserEmail(userId: string): Promise<string | null> {
 }
 
 async function sendEmail(payload: EmailPayload): Promise<void> {
+  const mailpit = process.env.MAILPIT_URL;
+  if (mailpit) {
+    const result = await fetch(new URL("/api/v1/send", mailpit), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        From: { Email: process.env.MAILPIT_FROM_EMAIL || "notifications@trustlend.test", Name: "TrustLend" },
+        To: [{ Email: payload.to }],
+        Subject: payload.subject,
+        HTML: payload.html,
+        Text: payload.text,
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    await result.body?.cancel();
+    if (!result.ok) throw new Error(`Mailpit API returned ${result.status}`);
+    return;
+  }
+
   if (!isResendConfigured()) return;
 
   const res = await fetch("https://api.resend.com/emails", {

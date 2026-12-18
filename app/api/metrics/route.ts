@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { canReadMetrics } from "@/lib/auth/metrics";
 import { generateMetricsResponse } from "@/lib/monitoring/metrics";
 import { enforceRouteRateLimit } from "@/lib/rate-limit";
 
@@ -16,6 +17,13 @@ import { enforceRouteRateLimit } from "@/lib/rate-limit";
  *  - Process memory gauge (process_memory_bytes)
  */
 export async function GET(request: NextRequest) {
+  if (!canReadMetrics(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, {
+      status: 401,
+      headers: { "WWW-Authenticate": "Bearer", "Cache-Control": "no-store" },
+    });
+  }
+
   try {
     const rateLimited = await enforceRouteRateLimit(request);
     if (rateLimited) return rateLimited;

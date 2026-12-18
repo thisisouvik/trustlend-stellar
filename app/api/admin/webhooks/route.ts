@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireApiAdmin, UnauthorizedError } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { webhookEndpoints } from "@/lib/db/schema";
+import { validateWebhookUrl } from "@/lib/webhooks/destination";
 import { serializeWebhook } from "@/lib/webhooks/serialize";
 import { enforceRouteRateLimit } from "@/lib/rate-limit";
 
@@ -56,6 +57,12 @@ export async function POST(request: NextRequest) {
   const parsed = webhookSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues }, { status: 400 });
+  }
+
+  try {
+    await validateWebhookUrl(parsed.data.url);
+  } catch {
+    return NextResponse.json({ error: "Webhook URL must resolve to a public HTTPS destination" }, { status: 400 });
   }
 
   const [row] = await g.db

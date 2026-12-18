@@ -10,6 +10,44 @@ permissions:
   contents: read
 
 jobs:
+  test-db-migrations:
+    name: Check PostgreSQL migrations and schema drift
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: trustlend
+          POSTGRES_PASSWORD: trustlend-ci
+          POSTGRES_DB: trustlend
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U trustlend -d trustlend"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://trustlend:trustlend-ci@localhost:5432/trustlend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate journal and snapshots
+        run: npm exec -- drizzle-kit check
+      - name: Check for uncommitted schema changes
+        run: |
+          npm run db:generate
+          git status --short -- drizzle
+          test -z "$(git status --porcelain --untracked-files=all -- drizzle)"
+      - name: Apply migrations to PostgreSQL 16
+        run: |
+          npm run db:migrate
+          npm run db:migrate
+
   test-smart-contracts:
     name: Test Soroban Contracts
     runs-on: ubuntu-latest

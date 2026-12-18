@@ -50,6 +50,13 @@
       "when": 1797552000000,
       "tag": "0006_sep31_anchor_transaction_id",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797552000001,
+      "tag": "0007_reconcile_schema",
+      "breakpoints": true
     }
   ]
 }

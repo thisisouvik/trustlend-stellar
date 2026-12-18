@@ -93,6 +93,9 @@ pub enum DataKey {
 #[contract]
 pub struct ZkCreditVerifierContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl ZkCreditVerifierContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -100,6 +103,7 @@ impl ZkCreditVerifierContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::TotalVerifications, &0u32);
     }
@@ -110,6 +114,8 @@ impl ZkCreditVerifierContract {
     /// public key. Re-registering a provider rotates its key: proofs signed
     /// with the previous key stop verifying.
     pub fn register_provider(env: Env, admin: Address, provider_id: String, public_key_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 
@@ -124,20 +130,23 @@ impl ZkCreditVerifierContract {
 
     /// Check if a ZK provider is registered.
     pub fn is_provider_registered(env: Env, provider_id: String) -> bool {
+        runtime::extend_instance(&env);
         let key = DataKey::ProviderKey(provider_id);
         env.storage().instance().has(&key)
     }
 
     /// Check if a nullifier has already been spent.
     pub fn is_nullifier_used(env: Env, nullifier: BytesN<32>) -> bool {
+        runtime::extend_instance(&env);
         let key = DataKey::Nullifier(nullifier);
-        env.storage().persistent().has(&key)
+        runtime::persistent(&env).has(&key)
     }
 
     /// SHA-256 of the `ZkProofStatement` a provider must sign for `borrower`
     /// to submit `proof` to this contract. `proof_bytes` and
     /// `provider_public_key` are not part of the statement and are ignored.
     pub fn proof_digest(env: Env, borrower: Address, proof: ZkProofPayload) -> BytesN<32> {
+        runtime::extend_instance(&env);
         Self::statement_digest(&env, &borrower, &proof)
     }
 
@@ -151,6 +160,8 @@ impl ZkCreditVerifierContract {
         borrower: Address,
         proof: ZkProofPayload,
     ) -> ZkVerificationRecord {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         borrower.require_auth();
 
         // 1. Check expiration
@@ -161,7 +172,7 @@ impl ZkCreditVerifierContract {
 
         // 2. Prevent replay attacks: ensure nullifier has not been spent
         let nullifier_key = DataKey::Nullifier(proof.nullifier.clone());
-        if env.storage().persistent().has(&nullifier_key) {
+        if runtime::persistent(&env).has(&nullifier_key) {
             panic!("Nullifier already spent");
         }
 
@@ -196,7 +207,7 @@ impl ZkCreditVerifierContract {
         );
 
         // 6. Mark nullifier as spent in persistent storage
-        env.storage().persistent().set(&nullifier_key, &true);
+        runtime::persistent(&env).set(&nullifier_key, &true);
 
         // 7. Store borrower ZK record
         let record = ZkVerificationRecord {
@@ -209,7 +220,7 @@ impl ZkCreditVerifierContract {
         };
 
         let borrower_key = DataKey::BorrowerRecord(borrower.clone());
-        env.storage().persistent().set(&borrower_key, &record);
+        runtime::persistent(&env).set(&borrower_key, &record);
 
         // 8. Increment total verification count
         let count: u32 = env
@@ -237,15 +248,15 @@ impl ZkCreditVerifierContract {
 
     /// Retrieve verified ZK record for a borrower.
     pub fn get_borrower_record(env: Env, borrower: Address) -> ZkVerificationRecord {
+        runtime::extend_instance(&env);
         let key = DataKey::BorrowerRecord(borrower);
-        env.storage()
-            .persistent()
-            .get(&key)
+        runtime::persistent(&env).get(&key)
             .expect("No ZK credit record found for borrower")
     }
 
     /// Total number of ZK proofs verified by the contract.
     pub fn get_total_verifications(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalVerifications)
@@ -253,6 +264,7 @@ impl ZkCreditVerifierContract {
     }
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)

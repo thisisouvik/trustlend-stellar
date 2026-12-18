@@ -31,6 +31,9 @@ pub enum DataKey {
 #[contract]
 pub struct PooledLendingContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl PooledLendingContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -38,6 +41,7 @@ impl PooledLendingContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address, pool_id: u32, config: PoolConfig) {
+        runtime::extend_instance(&env);
         Self::validate_config(&config);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage()
@@ -54,6 +58,8 @@ impl PooledLendingContract {
     }
 
     pub fn set_pool_config(env: Env, caller: Address, pool_id: u32, config: PoolConfig) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::validate_config(&config);
@@ -69,6 +75,8 @@ impl PooledLendingContract {
         total_supply: i128,
         total_borrows: i128,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         if total_supply < 0 {
@@ -91,6 +99,7 @@ impl PooledLendingContract {
     }
 
     pub fn get_pool_config(env: Env, pool_id: u32) -> PoolConfig {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PoolConfig(pool_id))
@@ -98,6 +107,7 @@ impl PooledLendingContract {
     }
 
     pub fn get_pool_data(env: Env, pool_id: u32) -> PoolData {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PoolData(pool_id))
@@ -105,11 +115,13 @@ impl PooledLendingContract {
     }
 
     pub fn get_pool_utilization(env: Env, pool_id: u32) -> u32 {
+        runtime::extend_instance(&env);
         let data = Self::get_pool_data(env, pool_id);
         Self::compute_utilization_bps(data.total_supply, data.total_borrows)
     }
 
     pub fn get_borrow_apy(env: Env, pool_id: u32) -> u32 {
+        runtime::extend_instance(&env);
         let config = Self::get_pool_config(env.clone(), pool_id);
         let data = Self::get_pool_data(env, pool_id);
         let utilization_bps = Self::compute_utilization_bps(data.total_supply, data.total_borrows);
@@ -117,6 +129,7 @@ impl PooledLendingContract {
     }
 
     pub fn get_supply_apy(env: Env, pool_id: u32) -> u32 {
+        runtime::extend_instance(&env);
         let config = Self::get_pool_config(env.clone(), pool_id);
         let data = Self::get_pool_data(env, pool_id);
         let utilization_bps = Self::compute_utilization_bps(data.total_supply, data.total_borrows);
@@ -125,6 +138,7 @@ impl PooledLendingContract {
     }
 
     pub fn get_interest_rate_model(env: Env, pool_id: u32) -> PoolConfig {
+        runtime::extend_instance(&env);
         Self::get_pool_config(env, pool_id)
     }
 

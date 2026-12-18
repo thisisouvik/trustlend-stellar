@@ -547,3 +547,52 @@ fn test_constructor_initializes_and_cannot_be_reinvoked() {
     });
     assert_eq!(stored, admin);
 }
+
+#[test]
+fn test_renews_instance_and_persistent_shares() {
+    use soroban_sdk::testutils::{storage::Instance as _, storage::Persistent as _, Ledger as _};
+
+    let (env, _admin, asset, _lending, vault, client) = setup_test();
+    let depositor = Address::generate(&env);
+    mint_tokens(&env, &asset, &depositor, 100);
+    client.deposit(&depositor, &100);
+
+    let key = DataKey::UserShares(depositor.clone());
+    let (instance_ttl, shares_ttl) = env.as_contract(&vault, || {
+        (
+            env.storage().instance().get_ttl(),
+            env.storage().persistent().get_ttl(&key),
+        )
+    });
+    assert!(instance_ttl > 1);
+    assert_eq!(instance_ttl, shares_ttl);
+
+    let sequence = env.ledger().sequence();
+    env.ledger().set_sequence_number(sequence + shares_ttl - 1);
+    assert_eq!(client.get_shares_of(&depositor), 100);
+    env.as_contract(&vault, || {
+        assert_eq!(env.storage().instance().get_ttl(), instance_ttl);
+        assert_eq!(env.storage().persistent().get_ttl(&key), shares_ttl);
+    });
+}
+
+#[test]
+#[should_panic(expected = "Reentrancy lock is active")]
+fn test_deposit_rejects_an_active_lock() {
+    let (env, _admin, _asset, _lending, vault, client) = setup_test();
+    let depositor = Address::generate(&env);
+    env.as_contract(&vault, || {
+        env.storage().instance().set(&runtime::REENTRANCY_LOCK, &true);
+    });
+    client.deposit(&depositor, &100);
+}
+
+#[test]
+fn test_failed_deposit_can_be_retried() {
+    let (env, _admin, asset, _lending, _vault, client) = setup_test();
+    let depositor = Address::generate(&env);
+    mint_tokens(&env, &asset, &depositor, 100);
+
+    assert!(client.try_deposit(&depositor, &101).is_err());
+    assert_eq!(client.deposit(&depositor, &100), 100);
+}

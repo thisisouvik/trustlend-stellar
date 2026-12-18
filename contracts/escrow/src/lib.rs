@@ -71,6 +71,9 @@ pub enum DataKey {
 #[contract]
 pub struct EscrowContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl EscrowContract {
     // ── Admin ─────────────────────────────────────────────────────────────────
@@ -80,12 +83,15 @@ impl EscrowContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::EscrowCount, &0u32);
     }
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
@@ -93,6 +99,8 @@ impl EscrowContract {
 
     /// Configure multi-sig admin set for pause/unpause.
     pub fn setup_multisig(env: Env, admin: Address, admins: Vec<Address>, threshold: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         admin.require_auth();
         Self::assert_admin(&env, &admin);
 
@@ -117,6 +125,8 @@ impl EscrowContract {
     }
 
     pub fn pause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -160,6 +170,8 @@ impl EscrowContract {
     }
 
     pub fn unpause(env: Env, caller: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_multisig_admin(&env, &caller);
 
@@ -203,6 +215,7 @@ impl EscrowContract {
     }
 
     pub fn is_paused(env: Env) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::IsPaused)
@@ -210,6 +223,7 @@ impl EscrowContract {
     }
 
     pub fn get_multisig_admins(env: Env) -> Vec<Address> {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigAdmins)
@@ -217,6 +231,7 @@ impl EscrowContract {
     }
 
     pub fn get_multisig_threshold(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::MultisigThreshold)
@@ -224,6 +239,7 @@ impl EscrowContract {
     }
 
     pub fn get_pause_signer_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::PauseSignerCount)
@@ -231,6 +247,7 @@ impl EscrowContract {
     }
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)
@@ -244,6 +261,8 @@ impl EscrowContract {
     /// hold can never be backed by an arbitrary, worthless token.
     /// Disallowing a token does not affect holds that already exist.
     pub fn set_allowed_token(env: Env, caller: Address, token: Address, allowed: bool) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
@@ -264,6 +283,7 @@ impl EscrowContract {
     }
 
     pub fn is_token_allowed(env: Env, token: Address) -> bool {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .has(&DataKey::AllowedToken(token))
@@ -272,6 +292,7 @@ impl EscrowContract {
     /// Total amount of `token` currently held in custody across all holds
     /// in the `Held` state.
     pub fn get_total_held(env: Env, token: Address) -> i128 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalHeld(token))
@@ -293,6 +314,8 @@ impl EscrowContract {
         token: Address,
         amount: i128,
     ) -> u32 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         lender.require_auth();
         Self::assert_not_paused(&env);
 
@@ -331,9 +354,7 @@ impl EscrowContract {
             status: EscrowStatus::Held,
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Hold(new_id), &hold);
+        runtime::persistent(&env).set(&DataKey::Hold(new_id), &hold);
         env.storage()
             .instance()
             .set(&DataKey::EscrowCount, &new_id);
@@ -348,6 +369,7 @@ impl EscrowContract {
 
     /// Returns true if the 3-minute revocation window is still open.
     pub fn is_within_revocation_window(env: Env, escrow_id: u32) -> bool {
+        runtime::extend_instance(&env);
         let now = env.ledger().timestamp();
         let hold = Self::load_hold(&env, escrow_id);
         now < hold.expires_at
@@ -356,6 +378,8 @@ impl EscrowContract {
     /// Lender revokes before the 3-minute window closes. The held tokens are
     /// returned from custody to the lender in the same call (Issue #417).
     pub fn revoke_hold(env: Env, lender: Address, escrow_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         lender.require_auth();
 
         let now = env.ledger().timestamp();
@@ -372,9 +396,7 @@ impl EscrowContract {
         }
 
         hold.status = EscrowStatus::Revoked;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Hold(escrow_id), &hold);
+        runtime::persistent(&env).set(&DataKey::Hold(escrow_id), &hold);
         Self::sub_total_held(&env, &hold.token, hold.amount);
 
         token::Client::new(&env, &hold.token).transfer(
@@ -393,6 +415,8 @@ impl EscrowContract {
     /// has closed (called by admin/backend when the loan activates). The
     /// transfer happens in the same call (Issue #417).
     pub fn confirm_disbursement(env: Env, caller: Address, escrow_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::assert_not_paused(&env);
@@ -408,9 +432,7 @@ impl EscrowContract {
         }
 
         hold.status = EscrowStatus::Transferred;
-        env.storage()
-            .persistent()
-            .set(&DataKey::Hold(escrow_id), &hold);
+        runtime::persistent(&env).set(&DataKey::Hold(escrow_id), &hold);
         Self::sub_total_held(&env, &hold.token, hold.amount);
 
         token::Client::new(&env, &hold.token).transfer(
@@ -429,6 +451,8 @@ impl EscrowContract {
     /// This permissionless fallback for the lender does not depend on admin
     /// availability; the status transition and token transfer are atomic.
     pub fn expire_and_refund_hold(env: Env, lender: Address, escrow_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         lender.require_auth();
         let mut hold = Self::load_hold(&env, escrow_id);
         if hold.lender != lender {
@@ -445,7 +469,7 @@ impl EscrowContract {
         }
 
         hold.status = EscrowStatus::Revoked;
-        env.storage().persistent().set(&DataKey::Hold(escrow_id), &hold);
+        runtime::persistent(&env).set(&DataKey::Hold(escrow_id), &hold);
         Self::sub_total_held(&env, &hold.token, hold.amount);
         token::Client::new(&env, &hold.token).transfer(
             &env.current_contract_address(),
@@ -460,13 +484,13 @@ impl EscrowContract {
 
     /// Get escrow hold details.
     pub fn get_hold(env: Env, escrow_id: u32) -> EscrowHold {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Hold(escrow_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Hold(escrow_id))
             .expect("Escrow hold not found")
     }
 
     pub fn get_escrow_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::EscrowCount)
@@ -587,9 +611,7 @@ impl EscrowContract {
     }
 
     fn load_hold(env: &Env, escrow_id: u32) -> EscrowHold {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Hold(escrow_id))
+        runtime::persistent(env).get(&DataKey::Hold(escrow_id))
             .expect("Escrow hold not found")
     }
 }

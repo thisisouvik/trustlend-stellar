@@ -59,6 +59,9 @@ pub const BPS_TOTAL: u32 = 10_000; // 100%
 #[contract]
 pub struct TreasuryContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl TreasuryContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -73,6 +76,7 @@ impl TreasuryContract {
         insurance_share_bps: u32,
         dao_share_bps: u32,
     ) {
+        runtime::extend_instance(&env);
         if insurance_share_bps + dao_share_bps != BPS_TOTAL {
             panic!("Distribution share BPS must equal 10,000 (100%)");
         }
@@ -106,6 +110,8 @@ impl TreasuryContract {
 
     /// Upgrade the contract's code while preserving its storage.
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let admin = Self::get_admin(env.clone());
         if caller != admin {
@@ -121,6 +127,8 @@ impl TreasuryContract {
         insurance_share_bps: u32,
         dao_share_bps: u32,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
@@ -143,6 +151,8 @@ impl TreasuryContract {
         insurance_fund: Address,
         dao_treasury: Address,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
@@ -157,6 +167,8 @@ impl TreasuryContract {
     /// Register the LendingContract platform fees are collected from
     /// (admin only, Issue #338).
     pub fn set_lending_contract(env: Env, caller: Address, lending_contract: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         env.storage()
@@ -165,6 +177,7 @@ impl TreasuryContract {
     }
 
     pub fn get_lending_contract(env: Env) -> Option<Address> {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::LendingContract)
     }
 
@@ -176,6 +189,8 @@ impl TreasuryContract {
     /// from its own token balance — and refuses a collection whose reported
     /// amount does not match the tokens that arrived (Issue #338).
     pub fn collect_protocol_fees(env: Env, caller: Address, lending_contract: Address) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
         Self::assert_lending_contract(&env, &lending_contract);
@@ -216,6 +231,8 @@ impl TreasuryContract {
         asset_token: Address,
         amount: i128,
     ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         lending_contract.require_auth();
         Self::assert_lending_contract(&env, &lending_contract);
         if amount <= 0 {
@@ -237,6 +254,8 @@ impl TreasuryContract {
 
     /// Deposit fee tokens directly into the Treasury.
     pub fn deposit_fees(env: Env, from: Address, asset_token: Address, amount: i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         from.require_auth();
 
         if amount <= 0 {
@@ -259,6 +278,8 @@ impl TreasuryContract {
 
     /// Distribute Treasury holdings (e.g. 50% to Insurance Fund, 50% to DAO).
     pub fn distribute(env: Env, caller: Address, asset_token: Address) -> (i128, i128) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
 
         let balance = Self::get_treasury_balance(env.clone(), asset_token.clone());
@@ -287,9 +308,7 @@ impl TreasuryContract {
             client.transfer(&env.current_contract_address(), &dao_treasury, &dao_amount);
         }
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::TokenBalance(asset_token.clone()), &0i128);
+        runtime::persistent(&env).set(&DataKey::TokenBalance(asset_token.clone()), &0i128);
 
         let tot_ins = Self::get_total_distributed_insurance(env.clone());
         env.storage().instance().set(
@@ -317,9 +336,7 @@ impl TreasuryContract {
             dao_amount,
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Distribution(new_count), &record);
+        runtime::persistent(&env).set(&DataKey::Distribution(new_count), &record);
         env.storage()
             .instance()
             .set(&DataKey::DistributionCount, &new_count);
@@ -335,6 +352,7 @@ impl TreasuryContract {
     // ── Getters ──────────────────────────────────────────────────────────────
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::Admin)
@@ -342,6 +360,7 @@ impl TreasuryContract {
     }
 
     pub fn get_insurance_fund(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::InsuranceFund)
@@ -349,6 +368,7 @@ impl TreasuryContract {
     }
 
     pub fn get_dao_treasury(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::DaoTreasury)
@@ -356,6 +376,7 @@ impl TreasuryContract {
     }
 
     pub fn get_distribution_rules(env: Env) -> DistributionRules {
+        runtime::extend_instance(&env);
         let insurance_share_bps = env
             .storage()
             .instance()
@@ -374,13 +395,13 @@ impl TreasuryContract {
     }
 
     pub fn get_treasury_balance(env: Env, asset_token: Address) -> i128 {
-        env.storage()
-            .persistent()
-            .get(&DataKey::TokenBalance(asset_token))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::TokenBalance(asset_token))
             .unwrap_or(0)
     }
 
     pub fn get_total_collected_fees(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalCollectedFees)
@@ -388,6 +409,7 @@ impl TreasuryContract {
     }
 
     pub fn get_total_distributed_insurance(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalDistributedInsurance)
@@ -395,6 +417,7 @@ impl TreasuryContract {
     }
 
     pub fn get_total_distributed_dao(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::TotalDistributedDao)
@@ -402,6 +425,7 @@ impl TreasuryContract {
     }
 
     pub fn get_distribution_count(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage()
             .instance()
             .get(&DataKey::DistributionCount)
@@ -409,19 +433,17 @@ impl TreasuryContract {
     }
 
     pub fn get_distribution(env: Env, index: u32) -> DistributionRecord {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Distribution(index))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Distribution(index))
             .expect("Distribution record not found")
     }
 
     pub fn get_distribution_history(env: Env) -> Vec<DistributionRecord> {
+        runtime::extend_instance(&env);
         let count = Self::get_distribution_count(env.clone());
         let mut list = Vec::new(&env);
         for i in 1..=count {
-            if let Some(record) = env
-                .storage()
-                .persistent()
+            if let Some(record) = runtime::persistent(&env)
                 .get::<_, DistributionRecord>(&DataKey::Distribution(i))
             {
                 list.push_back(record);
@@ -433,7 +455,7 @@ impl TreasuryContract {
     /// Add received fee tokens to the tracked balance and lifetime total.
     fn credit_fees(env: &Env, asset_token: &Address, amount: i128) {
         let current_bal = Self::get_treasury_balance(env.clone(), asset_token.clone());
-        env.storage().persistent().set(
+        runtime::persistent(env).set(
             &DataKey::TokenBalance(asset_token.clone()),
             &(current_bal + amount),
         );

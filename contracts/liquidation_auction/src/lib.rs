@@ -66,6 +66,9 @@ pub enum DataKey {
 #[contract]
 pub struct LiquidationAuctionContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl LiquidationAuctionContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -73,6 +76,7 @@ impl LiquidationAuctionContract {
     /// uninitialised state that a third party could front-run to claim
     /// admin rights (issue #352). There is no public `initialize`.
     pub fn __constructor(env: Env, admin: Address) {
+        runtime::extend_instance(&env);
         env.storage().instance().set(&DataKey::Admin, &admin);
     }
 
@@ -96,10 +100,12 @@ impl LiquidationAuctionContract {
         decay_per_second: i128,
         duration_seconds: u64,
     ) -> LiquidationAuction {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
-        if env.storage().persistent().has(&DataKey::Auction(loan_id)) {
+        if runtime::persistent(&env).has(&DataKey::Auction(loan_id)) {
             panic!("Auction already exists");
         }
         if collateral_amount <= 0 || debt_amount <= 0 {
@@ -148,9 +154,7 @@ impl LiquidationAuctionContract {
             bad_debt: 0,
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Auction(loan_id), &auction);
+        runtime::persistent(&env).set(&DataKey::Auction(loan_id), &auction);
         env.events().publish(
             (symbol_short!("auction"), symbol_short!("start")),
             (loan_id, auction.start_price, auction.expires_at),
@@ -160,13 +164,13 @@ impl LiquidationAuctionContract {
     }
 
     pub fn get_auction(env: Env, loan_id: u32) -> LiquidationAuction {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Auction(loan_id))
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Auction(loan_id))
             .expect("Auction not found")
     }
 
     pub fn current_price(env: Env, loan_id: u32) -> i128 {
+        runtime::extend_instance(&env);
         let auction = Self::get_auction(env.clone(), loan_id);
         Self::price_at(
             auction.start_price,
@@ -185,6 +189,8 @@ impl LiquidationAuctionContract {
     /// same call (Issue #418). A bidder who cannot cover the payment cannot
     /// win: the transfer fails and the whole bid reverts.
     pub fn place_bid(env: Env, bidder: Address, loan_id: u32, bid_amount: i128) -> AuctionSettlement {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         bidder.require_auth();
 
         let mut auction = Self::load_active_auction(&env, loan_id);
@@ -221,9 +227,7 @@ impl LiquidationAuctionContract {
             status: auction.status.clone(),
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Auction(loan_id), &auction);
+        runtime::persistent(&env).set(&DataKey::Auction(loan_id), &auction);
 
         // Recover at most the outstanding debt for the pool; return any
         // excess to the borrower.
@@ -258,6 +262,8 @@ impl LiquidationAuctionContract {
     /// bad debt and the unsold collateral is released from custody to the
     /// `proceeds_recipient`, so it is never stranded in this contract.
     pub fn finalize_expired(env: Env, loan_id: u32) -> AuctionSettlement {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         let mut auction = Self::load_active_auction(&env, loan_id);
         let now = env.ledger().timestamp();
         if now < auction.expires_at {
@@ -277,9 +283,7 @@ impl LiquidationAuctionContract {
             status: auction.status.clone(),
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Auction(loan_id), &auction);
+        runtime::persistent(&env).set(&DataKey::Auction(loan_id), &auction);
 
         token::Client::new(&env, &auction.collateral_token).transfer(
             &env.current_contract_address(),
@@ -313,10 +317,7 @@ impl LiquidationAuctionContract {
     }
 
     fn load_active_auction(env: &Env, loan_id: u32) -> LiquidationAuction {
-        let auction: LiquidationAuction = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Auction(loan_id))
+        let auction: LiquidationAuction = runtime::persistent(env).get(&DataKey::Auction(loan_id))
             .expect("Auction not found");
 
         if auction.status != AuctionStatus::Active {

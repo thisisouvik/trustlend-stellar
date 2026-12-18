@@ -61,6 +61,9 @@ pub enum DataKey {
 #[contract]
 pub struct AutoCompoundVaultContract;
 
+#[path = "../../support/runtime.rs"]
+mod runtime;
+
 #[contractimpl]
 impl AutoCompoundVaultContract {
     /// Soroban constructor: runs atomically as part of `stellar contract deploy`
@@ -74,6 +77,7 @@ impl AutoCompoundVaultContract {
         lending_contract: Address,
         harvest_fee_bps: u32,
     ) {
+        runtime::extend_instance(&env);
         if harvest_fee_bps > MAX_HARVEST_FEE_BPS {
             panic!("Harvest fee exceeds max limit");
         }
@@ -88,6 +92,8 @@ impl AutoCompoundVaultContract {
 
     /// Lenders deposit underlying asset tokens into the vault and receive vault shares.
     pub fn deposit(env: Env, from: Address, amount: i128) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         from.require_auth();
 
         if amount <= 0 {
@@ -121,7 +127,7 @@ impl AutoCompoundVaultContract {
         let current_user_shares = Self::get_shares_of(env.clone(), from.clone());
         let new_user_shares = current_user_shares + shares;
 
-        env.storage().persistent().set(&DataKey::UserShares(from.clone()), &new_user_shares);
+        runtime::persistent(&env).set(&DataKey::UserShares(from.clone()), &new_user_shares);
         env.storage().instance().set(&DataKey::TotalShares, &(total_shares + shares));
         env.storage().instance().set(&DataKey::TotalManagedAssets, &(total_managed + received));
 
@@ -135,6 +141,8 @@ impl AutoCompoundVaultContract {
 
     /// Lenders redeem vault shares for underlying principal + compounded interest.
     pub fn withdraw(env: Env, from: Address, shares: i128) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         from.require_auth();
 
         if shares <= 0 {
@@ -159,7 +167,7 @@ impl AutoCompoundVaultContract {
         if new_user_shares == 0 {
             env.storage().persistent().remove(&DataKey::UserShares(from.clone()));
         } else {
-            env.storage().persistent().set(&DataKey::UserShares(from.clone()), &new_user_shares);
+            runtime::persistent(&env).set(&DataKey::UserShares(from.clone()), &new_user_shares);
         }
 
         env.storage().instance().set(&DataKey::TotalShares, &(total_shares - shares));
@@ -193,6 +201,8 @@ impl AutoCompoundVaultContract {
     /// the same yield cannot be harvested twice and the fee can never exceed
     /// tokens the vault really holds beyond depositors' principal.
     pub fn harvest(env: Env, caller: Address) -> i128 {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::require_harvester(&env, &caller);
 
@@ -237,6 +247,7 @@ impl AutoCompoundVaultContract {
 
     /// Yield currently sitting in the vault that `harvest` would recognise.
     pub fn get_pending_yield(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         let asset_token = Self::get_asset_token(env.clone());
         let balance = token::Client::new(&env, &asset_token).balance(&env.current_contract_address());
         (balance - Self::get_total_managed_assets(env)).max(0)
@@ -244,6 +255,8 @@ impl AutoCompoundVaultContract {
 
     /// Admin-only: grant or revoke permission to call `harvest`.
     pub fn set_keeper(env: Env, caller: Address, keeper: Address, enabled: bool) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let admin = Self::get_admin(env.clone());
         if caller != admin {
@@ -252,7 +265,7 @@ impl AutoCompoundVaultContract {
 
         let key = DataKey::Keeper(keeper.clone());
         if enabled {
-            env.storage().persistent().set(&key, &true);
+            runtime::persistent(&env).set(&key, &true);
         } else {
             env.storage().persistent().remove(&key);
         }
@@ -264,28 +277,35 @@ impl AutoCompoundVaultContract {
     }
 
     pub fn is_keeper(env: Env, keeper: Address) -> bool {
-        env.storage().persistent().get(&DataKey::Keeper(keeper)).unwrap_or(false)
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::Keeper(keeper)).unwrap_or(false)
     }
 
     // ── Getters & Admin Config ───────────────────────────────────────────────
 
     pub fn get_admin(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::Admin).expect("Vault not initialised")
     }
 
     pub fn get_asset_token(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::AssetToken).expect("Vault not initialised")
     }
 
     pub fn get_lending_contract(env: Env) -> Address {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::LendingContract).expect("Vault not initialised")
     }
 
     pub fn get_harvest_fee_bps(env: Env) -> u32 {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::HarvestFeeBps).unwrap_or(DEFAULT_HARVEST_FEE_BPS)
     }
 
     pub fn set_harvest_fee_bps(env: Env, caller: Address, fee_bps: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let admin = Self::get_admin(env.clone());
         if caller != admin {
@@ -298,18 +318,22 @@ impl AutoCompoundVaultContract {
     }
 
     pub fn get_total_shares(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::TotalShares).unwrap_or(0)
     }
 
     pub fn get_total_managed_assets(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         env.storage().instance().get(&DataKey::TotalManagedAssets).unwrap_or(0)
     }
 
     pub fn get_shares_of(env: Env, user: Address) -> i128 {
-        env.storage().persistent().get(&DataKey::UserShares(user)).unwrap_or(0)
+        runtime::extend_instance(&env);
+        runtime::persistent(&env).get(&DataKey::UserShares(user)).unwrap_or(0)
     }
 
     pub fn get_user_asset_balance(env: Env, user: Address) -> i128 {
+        runtime::extend_instance(&env);
         let total_shares = Self::get_total_shares(env.clone());
         if total_shares == 0 {
             return 0;
@@ -322,6 +346,7 @@ impl AutoCompoundVaultContract {
     /// Assets per share scaled by `PRECISION`, including the virtual offset,
     /// i.e. the rate `deposit` and `withdraw` actually use.
     pub fn get_exchange_rate(env: Env) -> i128 {
+        runtime::extend_instance(&env);
         let total_shares = Self::get_total_shares(env.clone());
         let total_managed = Self::get_total_managed_assets(env);
         ((total_managed + VIRTUAL_OFFSET) * PRECISION) / (total_shares + VIRTUAL_OFFSET)
@@ -344,6 +369,8 @@ impl AutoCompoundVaultContract {
     }
 
     pub fn upgrade(env: Env, caller: Address, new_wasm_hash: BytesN<32>) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
         caller.require_auth();
         let admin = Self::get_admin(env.clone());
         if caller != admin {

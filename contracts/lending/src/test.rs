@@ -675,7 +675,7 @@ fn test_due_at_computed_correctly() {
 /// Platform fee must equal exactly 1 % of interest.
 #[test]
 fn test_platform_fee_is_one_percent_of_interest() {
-    let (env, contract_id, _admin, borrower, collateral_asset) = setup();
+    let (env, contract_id, admin, borrower, collateral_asset) = setup();
     let client = LendingContractClient::new(&env, &contract_id);
 
     let principal: i128 = 10_000_0000000; // 10 000 XLM
@@ -704,6 +704,24 @@ fn test_platform_fee_is_one_percent_of_interest() {
 
     let interest = loan.total_due - principal;
     assert_eq!(loan.platform_fee, interest / 100);
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .instance()
+            .set(&DataKey::UncollectedFees, &loan.platform_fee);
+    });
+    assert_eq!(client.get_uncollected_fees(), 0);
+
+    client.approve_loan(&Address::generate(&env), &loan_id, &1);
+    client.activate_loan(&admin, &loan_id);
+    let partial = loan.total_due / 3;
+    client.record_payment(&admin, &loan_id, &partial);
+    assert_eq!(
+        client.get_uncollected_fees(),
+        loan.platform_fee * partial / loan.total_due
+    );
+    // The overpayment is clamped and all rounding is reconciled on payoff.
+    client.record_payment(&admin, &loan_id, &loan.total_due);
+    assert_eq!(client.get_uncollected_fees(), loan.platform_fee);
 }
 
 // ─── Dynamic liquidation threshold tests ─────────────────────────────────────
@@ -3843,7 +3861,7 @@ mod mock_treasury {
 }
 
 /// Lending contract with a treasury and fee token configured and one loan
-/// request whose platform fee is accrued. When `fund` is set, the contract
+/// whose platform fee has been accrued by repayment. When `fund` is set, the contract
 /// also holds the fee tokens backing that accrual.
 /// Returns (env, lending_id, admin, fee_token, treasury_id, uncollected).
 fn setup_fee_collection(fund: bool) -> (Env, Address, Address, Address, Address, i128) {
@@ -3857,7 +3875,7 @@ fn setup_fee_collection(fund: bool) -> (Env, Address, Address, Address, Address,
     client.set_treasury(&admin, &treasury_id);
     client.set_fee_token(&admin, &fee_token);
 
-    client.create_loan_request(
+    let loan_id = client.create_loan_request(
         &borrower,
         &create_request_struct(
             &env,
@@ -3870,6 +3888,9 @@ fn setup_fee_collection(fund: bool) -> (Env, Address, Address, Address, Address,
             InterestRateModel::Fixed,
         ),
     );
+    client.approve_loan(&Address::generate(&env), &loan_id, &1);
+    client.activate_loan(&admin, &loan_id);
+    client.record_payment(&admin, &loan_id, &client.get_loan(&loan_id).total_due);
     let uncollected = client.get_uncollected_fees();
     assert!(uncollected > 0);
     if fund {
@@ -3987,6 +4008,64 @@ fn test_collect_fees_without_fee_tokens_rejected() {
     assert!(client.try_collect_fees(&admin, &treasury_id).is_err());
     assert_eq!(client.get_uncollected_fees(), uncollected);
     assert_eq!(token_client.balance(&treasury_id), 0);
+}
+
+#[test]
+fn test_collect_fees_preserves_shared_token_collateral_after_migration() {
+    let (env, contract_id, admin, fee_token, treasury_id, earned) = setup_fee_collection(false);
+    let client = LendingContractClient::new(&env, &contract_id);
+    let owner = Address::generate(&env);
+    let other_owner = Address::generate(&env);
+    let token_client = token::Client::new(&env, &fee_token);
+    let deposit = earned * 2;
+    client.whitelist_asset(&admin, &fee_token);
+    client.set_asset_collateral_config(
+        &admin,
+        &fee_token,
+        &AssetCollateralConfig {
+            collateral_factor_bps: DEFAULT_COLLATERAL_FACTOR_BPS,
+            has_price_oracle: true,
+            volatility_bps: 0,
+        },
+    );
+    client.set_asset_oracle_prices(&admin, &fee_token, &vec![&env, PRICE_PRECISION]);
+    mint_tokens(&env, &fee_token, &owner, deposit);
+    client.deposit_collateral(&owner, &fee_token, &deposit);
+    mint_tokens(&env, &fee_token, &other_owner, deposit);
+    client.deposit_collateral(&other_owner, &fee_token, &deposit);
+    client.set_fee_token(&admin, &fee_token);
+
+    // Simulate an upgrade with pre-existing vaults, including an owner with
+    // no loans and a vault that is modified before its page is imported.
+    let legacy_loan = client.get_loan(&1);
+    let legacy_asset = client
+        .get_user_collateral_entries(&legacy_loan.borrower)
+        .get(0)
+        .unwrap()
+        .asset;
+    env.as_contract(&contract_id, || {
+        let instance = env.storage().instance();
+        instance.remove(&DataKey::CollateralMigrationComplete);
+        instance.remove(&DataKey::TotalCollateral(fee_token.clone()));
+        instance.remove(&DataKey::TotalCollateral(legacy_asset));
+    });
+    assert!(client.try_collect_fees(&admin, &treasury_id).is_err());
+
+    client.migrate_collateral(
+        &admin,
+        &vec![&env, legacy_loan.borrower, owner.clone()],
+        &2,
+        &false,
+    );
+    client.withdraw_collateral(&other_owner, &fee_token, &earned);
+    client.migrate_collateral(&admin, &vec![&env, other_owner, owner], &2, &true);
+    assert!(client.try_collect_fees(&admin, &treasury_id).is_err());
+    assert_eq!(client.get_uncollected_fees(), earned);
+    assert_eq!(token_client.balance(&treasury_id), 0);
+
+    mint_tokens(&env, &fee_token, &contract_id, earned);
+    assert_eq!(client.collect_fees(&admin, &treasury_id), earned);
+    assert_eq!(token_client.balance(&contract_id), deposit * 2 - earned);
 }
 
 #[test]
@@ -4177,6 +4256,12 @@ fn test_settle_defaulted_loan_preserves_other_active_loan_collateral() {
     let token_client = token::Client::new(&env, &collateral_asset);
     assert_eq!(token_client.balance(&lender_a), 100_000_000);
     assert_eq!(token_client.balance(&contract_id), SETUP_VAULT_DEPOSIT + 100_000_000);
+    env.as_contract(&contract_id, || {
+        assert_eq!(
+            LendingContract::total_collateral(&env, &collateral_asset),
+            SETUP_VAULT_DEPOSIT + 100_000_000
+        );
+    });
     let remaining = client.get_user_collateral_entries(&borrower);
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining.get(0).unwrap().amount, 100_000_000);

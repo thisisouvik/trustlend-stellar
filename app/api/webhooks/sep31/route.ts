@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db/client";
+import { getPooledDb } from "@/lib/db/client";
 import { ledgerTransactions, lendingPools, poolPositions } from "@/lib/db/schema";
 import { discoverSep31Anchor, verifyAnchorSignature } from "@/lib/stellar/sep31";
 
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
       message?: string;
     };
 
-    if (!anchorTxId || !status) {
+    if (typeof anchorTxId !== "string" || !anchorTxId || typeof status !== "string" || !status) {
       return NextResponse.json({ error: "Invalid webhook payload" }, { status: 400 });
     }
 
@@ -50,122 +50,102 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Signature verification processing failed" }, { status: 401 });
     }
 
-    const db = getDb();
+    const db = getPooledDb();
     if (!db) {
       return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     }
 
-    // Find the matching pending transaction in the ledger
-    const [ledgerTx] = await db
-      .select({
-        id: ledgerTransactions.id,
-        user_id: ledgerTransactions.userId,
-        amount: ledgerTransactions.amount,
-        status: ledgerTransactions.status,
-        metadata: ledgerTransactions.metadata,
-      })
-      .from(ledgerTransactions)
-      .where(sql`${ledgerTransactions.metadata}->>'anchorTxId' = ${anchorTxId}`)
-      .limit(1);
-
-    if (!ledgerTx) {
-      return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
-    }
-
-    // If transaction is already processed, return 200 OK
-    if (ledgerTx.status !== "pending") {
-      return NextResponse.json({ success: true, message: "Transaction already processed" });
-    }
-
-    const metadata = typeof ledgerTx.metadata === "string"
-      ? JSON.parse(ledgerTx.metadata)
-      : ledgerTx.metadata || {};
-
-    const { poolId } = metadata as { poolId: string };
-
-    // ── Handle Payment Lifecycle ──────────────────────────────────────────────────
-    if (status === "completed") {
-      // 1. Check if lender already has an active position in this pool
-      const [existingPosition] = await db
-        .select({ id: poolPositions.id })
-        .from(poolPositions)
-        .where(
-          and(
-            eq(poolPositions.poolId, poolId),
-            eq(poolPositions.lenderId, ledgerTx.user_id),
-            eq(poolPositions.status, "active"),
-          ),
-        )
-        .limit(1);
-
-      let positionId = "";
-      const depositAmount = Number(ledgerTx.amount);
-
-      if (existingPosition) {
-        // Update existing position amount
-        const [updatedPosition] = await db
-          .update(poolPositions)
-          .set({ principalAmount: sql`${poolPositions.principalAmount} + ${depositAmount}` })
-          .where(eq(poolPositions.id, existingPosition.id))
-          .returning({ id: poolPositions.id });
-        positionId = updatedPosition.id;
-      } else {
-        // Create new active position
-        const [newPosition] = await db
-          .insert(poolPositions)
-          .values({ poolId, lenderId: ledgerTx.user_id, principalAmount: String(depositAmount), status: "active" })
-          .returning({ id: poolPositions.id });
-        positionId = newPosition.id;
-      }
-
-      // 2. Update pool liquidity (SQL-side increment)
-      await db
-        .update(lendingPools)
-        .set({
-          totalLiquidity: sql`${lendingPools.totalLiquidity} + ${depositAmount}`,
-          availableLiquidity: sql`${lendingPools.availableLiquidity} + ${depositAmount}`,
-        })
-        .where(eq(lendingPools.id, poolId));
-
-      // 3. Confirm the ledger transaction and associate with the position
-      const updatedMetadata = {
-        ...metadata,
-        stellarTxHash: stellar_transaction_id ?? null,
-        anchorStatus: status,
-      };
-
-      await db
-        .update(ledgerTransactions)
-        .set({ status: "confirmed", refId: positionId, metadata: updatedMetadata })
-        .where(eq(ledgerTransactions.id, ledgerTx.id));
-
-    } else if (status === "error" || status === "refunded") {
-      // Compliance check failed or transaction was refunded
-      const updatedMetadata = {
-        ...metadata,
-        anchorStatus: status,
+    const completed = status === "completed";
+    const failed = status === "error" || status === "refunded";
+    const metadataPatch = {
+      anchorStatus: status,
+      ...(completed ? { stellarTxHash: stellar_transaction_id ?? null } : {}),
+      ...(failed ? {
         failureMessage: message ?? "Compliance check or payment failed at anchor",
         refunded: status === "refunded",
-      };
+      } : {}),
+    };
 
-      await db
+    const result = await db.transaction(async (tx) => {
+      // PostgreSQL rechecks the pending predicate after acquiring the row
+      // lock. Only the transaction that claims the row can credit liquidity.
+      const [claimed] = await tx
         .update(ledgerTransactions)
-        .set({ status: "failed", metadata: updatedMetadata })
-        .where(eq(ledgerTransactions.id, ledgerTx.id));
-    } else {
-      // For intermediate statuses (like pending_stellar, pending_sender, hold),
-      // we update the anchorStatus in metadata to track live progress.
-      const updatedMetadata = {
-        ...metadata,
-        anchorStatus: status,
-      };
+        .set({
+          status: completed ? "confirmed" : failed ? "failed" : "pending",
+          metadata: sql`${ledgerTransactions.metadata} || ${JSON.stringify(metadataPatch)}::jsonb`,
+        })
+        .where(and(
+          eq(ledgerTransactions.anchorTxId, anchorTxId),
+          eq(ledgerTransactions.status, "pending"),
+        ))
+        .returning({
+          id: ledgerTransactions.id,
+          userId: ledgerTransactions.userId,
+          amount: ledgerTransactions.amount,
+          metadata: ledgerTransactions.metadata,
+        });
 
-      await db
-        .update(ledgerTransactions)
-        .set({ metadata: updatedMetadata })
-        .where(eq(ledgerTransactions.id, ledgerTx.id));
+      if (!claimed) {
+        const [existing] = await tx
+          .select({ id: ledgerTransactions.id })
+          .from(ledgerTransactions)
+          .where(eq(ledgerTransactions.anchorTxId, anchorTxId))
+          .limit(1);
+        return existing ? "already-processed" : "not-found";
+      }
+
+      if (!completed) return "updated";
+
+      const { poolId } = claimed.metadata as { poolId?: string };
+      if (!poolId) throw new Error("SEP-31 deposit is missing its pool ID");
+
+      // Lock the pool before looking up the position so distinct deposits
+      // completing concurrently in this pool can reuse an active position.
+      const [pool] = await tx
+        .update(lendingPools)
+        .set({
+          totalLiquidity: sql`${lendingPools.totalLiquidity} + ${claimed.amount}::numeric`,
+          availableLiquidity: sql`${lendingPools.availableLiquidity} + ${claimed.amount}::numeric`,
+        })
+        .where(eq(lendingPools.id, poolId))
+        .returning({ id: lendingPools.id });
+      if (!pool) throw new Error("SEP-31 deposit pool no longer exists");
+
+      const [existingPosition] = await tx
+        .select({ id: poolPositions.id })
+        .from(poolPositions)
+        .where(and(
+          eq(poolPositions.poolId, poolId),
+          eq(poolPositions.lenderId, claimed.userId),
+          eq(poolPositions.status, "active"),
+        ))
+        .limit(1);
+
+      const [position] = existingPosition
+        ? await tx
+            .update(poolPositions)
+            .set({ principalAmount: sql`${poolPositions.principalAmount} + ${claimed.amount}::numeric` })
+            .where(eq(poolPositions.id, existingPosition.id))
+            .returning({ id: poolPositions.id })
+        : await tx
+            .insert(poolPositions)
+            .values({ poolId, lenderId: claimed.userId, principalAmount: claimed.amount, status: "active" })
+            .returning({ id: poolPositions.id });
+
+      await tx.update(ledgerTransactions)
+        .set({ refId: position.id })
+        .where(eq(ledgerTransactions.id, claimed.id));
+
+      return "updated";
+    });
+
+    if (result === "not-found") {
+      return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
     }
-
+    if (result === "already-processed") {
+      return NextResponse.json({ success: true, message: "Transaction already processed" });
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Failed to process SEP-31 webhook:", error);

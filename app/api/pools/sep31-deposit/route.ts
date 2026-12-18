@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
 import { enforceRouteRateLimit } from "@/lib/rate-limit";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { ledgerTransactions, lendingPools } from "@/lib/db/schema";
 import { requireKycVerified } from "@/lib/kyc/middleware";
@@ -105,21 +105,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Pool not found or inactive" }, { status: 404 });
     }
 
-    // Prevent duplicate recording of the same anchor transaction
-    const [existingTx] = await db
-      .select({ id: ledgerTransactions.id })
-      .from(ledgerTransactions)
-      .where(sql`${ledgerTransactions.metadata}->>'anchorTxId' = ${anchorTxId}`)
-      .limit(1);
-
-    if (existingTx) {
-      return NextResponse.json(
-        { error: "This transaction has already been recorded" },
-        { status: 409 }
-      );
-    }
-
-    // Record the pending deposit ledger entry
+    // The unique anchor ID also guards concurrent registration requests.
     const [transaction] = await db
       .insert(ledgerTransactions)
       .values({
@@ -130,10 +116,15 @@ export async function POST(request: NextRequest) {
         status: "pending",
         refType: "pool_position",
         refId: null, // pool_position is created asynchronously upon webhook confirmation
+        anchorTxId,
         metadata: { anchorTxId, instructions, poolId, lenderAddress: lenderAddress ?? null, isSep31: true },
       })
+      .onConflictDoNothing({ target: ledgerTransactions.anchorTxId })
       .returning();
 
+    if (!transaction) {
+      return NextResponse.json({ error: "This transaction has already been recorded" }, { status: 409 });
+    }
     return NextResponse.json({ success: true, transaction });
   } catch (error) {
     console.error("Failed to record SEP-31 deposit:", error);

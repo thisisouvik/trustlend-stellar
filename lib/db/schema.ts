@@ -482,6 +482,7 @@ export const ledgerTransactions = pgTable(
     status: txStatusEnum("status").notNull().default("pending"),
     refType: text("ref_type"),
     refId: uuid("ref_id"),
+    anchorTxId: text("anchor_tx_id"),
     metadata: jsonb("metadata").notNull().default(sql`'{}'::jsonb`),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -489,6 +490,7 @@ export const ledgerTransactions = pgTable(
   (t) => [
     index("idx_ledger_transactions_user_id_created_at").on(t.userId, t.createdAt),
     index("idx_ledger_transactions_status").on(t.status),
+    uniqueIndex("idx_ledger_transactions_anchor_tx_id").on(t.anchorTxId),
     uniqueIndex("idx_ledger_withdrawal_idempotency")
       .on(t.userId, sql`(${t.metadata}->>'withdrawalIdempotencyKey')`)
       .where(sql`${t.category} = 'withdrawal' AND ${t.metadata} ? 'withdrawalIdempotencyKey'`),

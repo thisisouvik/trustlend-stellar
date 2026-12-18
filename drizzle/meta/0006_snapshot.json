@@ -659,7 +659,7 @@
               "nulls": "last"
             },
             {
-              "expression": "(\"ledger_transactions\".\"metadata\"->>'withdrawalIdempotencyKey')",
+              "expression": "(\"metadata\"->>'withdrawalIdempotencyKey')",
               "isExpression": true,
               "asc": true,
               "nulls": "last"

@@ -3,7 +3,7 @@
 use soroban_sdk::token;
 use soroban_sdk::{
     contract, contractclient, contractimpl, contracttype, symbol_short, vec, Address, Bytes,
-    BytesN, Env, IntoVal, Symbol, Val, Vec,
+    BytesN, Env, IntoVal, Symbol, Val, Vec, U256,
 };
 
 struct LoyaltyClient(Address);
@@ -290,6 +290,11 @@ pub enum DataKey {
     FeeToken,
     /// Tracks whether a defaulted loan has already been settled
     LoanSettled(u32),
+    TotalCollateral(Address),
+    CollateralMigrationComplete,
+    CollateralMigrated(Address),
+    SettledFeeAccounting,
+    LoanAccruedFee(u32),
 }
 
 /// Default platform fee = 1 % of interest (100 bps) until governance changes it.
@@ -297,6 +302,7 @@ const DEFAULT_PLATFORM_FEE_BPS: u32 = 100;
 /// Safety ceiling: the fee can never exceed 10 % of interest (1000 bps),
 /// even via a passed proposal.
 const MAX_PLATFORM_FEE_BPS: u32 = 1000;
+const MAX_COLLATERAL_MIGRATION_BATCH: u32 = 25;
 
 /// Default flash-loan fee = 0.09 % of the borrowed amount (9 bps) — in line
 /// with common DeFi flash-loan pricing.
@@ -352,6 +358,9 @@ impl LendingContract {
     pub fn __constructor(env: Env, admin: Address) {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::LoanCount, &0u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::CollateralMigrationComplete, &true);
         // Whitelist XLM as default collateral asset (using dummy address for now)
         // In real implementation, we'd use the native asset identifier
         env.storage()
@@ -733,10 +742,83 @@ impl LendingContract {
     }
 
     pub fn get_uncollected_fees(env: Env) -> i128 {
+        // Legacy balances mix unpaid fees with settled amounts and cannot be
+        // reconciled from this counter. Report only accruals after the upgrade.
+        if !env
+            .storage()
+            .instance()
+            .has(&DataKey::SettledFeeAccounting)
+        {
+            return 0;
+        }
         env.storage()
             .instance()
             .get(&DataKey::UncollectedFees)
             .unwrap_or(0)
+    }
+
+    /// Import a page of existing vault owners after a contract upgrade.
+    /// Build the list from UserCollateral ledger entries, including owners
+    /// without loans. Pass finish only after every existing vault is covered.
+    /// Repeated addresses are safe, including vaults updated during migration.
+    pub fn migrate_collateral(
+        env: Env,
+        admin: Address,
+        borrowers: Vec<Address>,
+        limit: u32,
+        finish: bool,
+    ) {
+        Self::assert_not_reentrant(&env);
+        admin.require_auth();
+        Self::assert_admin(&env, &admin);
+        let instance = env.storage().instance();
+        if instance.has(&DataKey::CollateralMigrationComplete) {
+            return;
+        }
+        if limit == 0 || limit > MAX_COLLATERAL_MIGRATION_BATCH || borrowers.len() > limit {
+            panic!("Invalid collateral migration batch");
+        }
+        for borrower in borrowers {
+            Self::track_legacy_vault(&env, &borrower);
+        }
+        if finish {
+            instance.set(&DataKey::CollateralMigrationComplete, &true);
+        }
+    }
+
+    fn track_legacy_vault(env: &Env, borrower: &Address) {
+        if env
+            .storage()
+            .instance()
+            .has(&DataKey::CollateralMigrationComplete)
+        {
+            return;
+        }
+        let tracked = DataKey::CollateralMigrated(borrower.clone());
+        if env.storage().persistent().has(&tracked) {
+            return;
+        }
+        for entry in Self::get_user_collateral_entries(env.clone(), borrower.clone()) {
+            Self::adjust_total_collateral(env, &entry.asset, entry.amount);
+        }
+        env.storage().persistent().set(&tracked, &true);
+    }
+
+    fn total_collateral(env: &Env, asset: &Address) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::TotalCollateral(asset.clone()))
+            .unwrap_or(0)
+    }
+
+    fn adjust_total_collateral(env: &Env, asset: &Address, delta: i128) {
+        let total = Self::total_collateral(env, asset)
+            .checked_add(delta)
+            .filter(|total| *total >= 0)
+            .expect("Invalid total collateral");
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalCollateral(asset.clone()), &total);
     }
 
     /// Link the TreasuryContract that receives platform fees (admin only,
@@ -799,6 +881,14 @@ impl LendingContract {
             return 0;
         }
 
+        if !env
+            .storage()
+            .instance()
+            .has(&DataKey::CollateralMigrationComplete)
+        {
+            panic!("Collateral migration is incomplete");
+        }
+
         let fee_token: Address = env
             .storage()
             .instance()
@@ -806,7 +896,10 @@ impl LendingContract {
             .expect("Fee token not configured");
         let token_client = token::Client::new(&env, &fee_token);
         let contract_address = env.current_contract_address();
-        if token_client.balance(&contract_address) < uncollected {
+        let available = token_client
+            .balance(&contract_address)
+            .saturating_sub(Self::total_collateral(&env, &fee_token));
+        if available < uncollected {
             panic!("Insufficient fee token balance to collect fees");
         }
 
@@ -1114,6 +1207,9 @@ impl LendingContract {
         let token_client = token::Client::new(&env, &asset);
         token_client.transfer(&borrower, &env.current_contract_address(), &amount);
 
+        Self::track_legacy_vault(&env, &borrower);
+        Self::adjust_total_collateral(&env, &asset, amount);
+
         // Get or create user's collateral entries
         let key = DataKey::UserCollateral(borrower.clone());
         let entries: Vec<CollateralEntry> = env
@@ -1251,6 +1347,9 @@ impl LendingContract {
 
         let token_client = token::Client::new(&env, &asset);
         token_client.transfer(&env.current_contract_address(), &borrower, &amount);
+
+        Self::track_legacy_vault(&env, &borrower);
+        Self::adjust_total_collateral(&env, &asset, -amount);
 
         // Update storage
         if new_entries.is_empty() {
@@ -1476,15 +1575,6 @@ impl LendingContract {
             .persistent()
             .set(&DataKey::LoanReputationTier(loan_id), &reputation_tier);
 
-        let current_fees: i128 = env
-            .storage()
-            .instance()
-            .get(&DataKey::UncollectedFees)
-            .unwrap_or(0);
-        env.storage()
-            .instance()
-            .set(&DataKey::UncollectedFees, &(current_fees + platform_fee));
-
         // Track per-borrower list
         Self::store_borrower_loan_id(&env, &borrower, loan_id);
         Self::add_active_loan_id(&env, &borrower, loan_id);
@@ -1661,6 +1751,8 @@ impl LendingContract {
             .persistent()
             .set(&DataKey::PaymentCount(loan_id), &new_count);
 
+        Self::accrue_payment_fee(&env, &loan, amount);
+
         // Reduce remaining balance (clamped to 0)
         if amount >= loan.remaining_due {
             loan.remaining_due = 0;
@@ -1747,6 +1839,40 @@ impl LendingContract {
         );
     }
 
+    fn accrue_payment_fee(env: &Env, loan: &LoanRecord, amount: i128) {
+        if loan.platform_fee <= 0 || loan.remaining_due <= 0 {
+            return;
+        }
+
+        // Each instalment settles principal and interest proportionally. Use
+        // cumulative amounts so splitting an instalment preserves rounding.
+        let fee = U256::from_u128(env, loan.platform_fee as u128);
+        let total_due = U256::from_u128(env, loan.total_due as u128);
+        let fee_at = |paid: i128| {
+            fee.mul(&U256::from_u128(env, paid as u128))
+                .div(&total_due)
+                .to_u128()
+                .expect("Proportional fee exceeds platform fee") as i128
+        };
+        let paid_before = loan.total_due - loan.remaining_due;
+        let paid_after = paid_before + amount.min(loan.remaining_due);
+        let key = DataKey::LoanAccruedFee(loan.id);
+        let accrued: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        let earned = (fee_at(paid_after) - fee_at(paid_before)).min(loan.platform_fee - accrued);
+        if earned > 0 {
+            let uncollected = Self::get_uncollected_fees(env.clone())
+                .checked_add(earned)
+                .expect("Overflow adding settled fees");
+            env.storage().persistent().set(&key, &(accrued + earned));
+            env.storage()
+                .instance()
+                .set(&DataKey::SettledFeeAccounting, &true);
+            env.storage()
+                .instance()
+                .set(&DataKey::UncollectedFees, &uncollected);
+        }
+    }
+
     /// Settle a defaulted loan by transferring the borrower's vault collateral
     /// to the recorded lender. This is an explicit admin action so default
     /// management can coordinate recovery after marking the loan defaulted.
@@ -1783,6 +1909,7 @@ impl LendingContract {
             panic!("No collateral available to settle defaulted loan");
         }
 
+        Self::track_legacy_vault(&env, &loan.borrower);
         let encumbered = Self::get_total_encumbered_debt_of_borrower(&env, &loan.borrower);
         let pool = env.current_contract_address();
         let mut remaining_entries = Vec::new(&env);
@@ -1807,6 +1934,7 @@ impl LendingContract {
             };
 
             if seize_amount > 0 {
+                Self::adjust_total_collateral(&env, &entry.asset, -seize_amount);
                 let token_client = token::Client::new(&env, &entry.asset);
                 token_client.transfer(&pool, &loan.lender, &seize_amount);
                 env.events().publish(

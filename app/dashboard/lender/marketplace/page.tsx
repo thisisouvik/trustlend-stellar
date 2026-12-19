@@ -12,7 +12,7 @@ import {
   isLikelyTxHash,
 } from "@/lib/stellar/explorer";
 import { and, desc, eq } from "drizzle-orm";
-import { getDb } from "@/lib/db/client";
+import { getDb, getReadDb } from "@/lib/db/client";
 import { getMarketplaceLoans, getProfile } from "@/lib/db/queries";
 import { metaString } from "@/lib/db/metadata";
 import { ledgerToRow } from "@/lib/db/rows";
@@ -65,7 +65,7 @@ export default async function LenderMarketplacePage({
           .orderBy(desc(ledgerTransactions.createdAt))
           .limit(20)
       : Promise.resolve([]),
-    getMarketplaceLoans(db),
+    getMarketplaceLoans(getReadDb()),
   ]);
 
   const fundedTxs = fundedTxRows.map(ledgerToRow);

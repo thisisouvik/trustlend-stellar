@@ -44,6 +44,11 @@ user `admin` and `GRAFANA_ADMIN_PASSWORD`, and Mailpit at
 `http://localhost:8025`. The database, pooler, cache, MinIO and Prometheus
 remain on the Compose network. Check the service status and logs after startup.
 
+The app uses the bundled Valkey service by default. Set `REDIS_URL` in `.env`
+to use an external Redis or Valkey endpoint across multiple app instances.
+See [shared storage](rate-limiting.md#shared-storage) for provider precedence,
+required commands and outage behavior.
+
 ```sh
 docker compose ps -a
 docker compose logs migrate minio-init app worker

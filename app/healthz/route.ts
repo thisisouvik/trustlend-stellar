@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { commandValkey, isValkeyConfigured } from "@/lib/services/valkey";
+import { redis } from "@/lib/services/redis";
 import { requestS3 } from "@/lib/storage/s3";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function GET() {
     if (!db) throw new Error("Database unavailable");
     const [, cache] = await Promise.all([
       db.execute(sql`select 1 from public.cron_execution_logs limit 1`),
-      isValkeyConfigured() ? commandValkey("PING") : "PONG",
+      redis ? redis.ping() : "PONG",
       checkStorage(),
     ]);
     if (cache !== "PONG") throw new Error("Cache unavailable");

@@ -5,10 +5,7 @@ import {
   buildPlatformAnalyticsResponse,
   fetchPlatformAnalytics,
 } from "@/lib/analytics";
-import {
-  getCachedPlatformAnalytics,
-  setCachedPlatformAnalytics,
-} from "@/lib/analytics-cache";
+import { getOrLoadPlatformAnalytics } from "@/lib/analytics-cache";
 import { getDb } from "@/lib/db/client";
 
 export const revalidate = 3600; // Match ANALYTICS_CACHE_TTL_SECONDS (1 hour)
@@ -25,32 +22,19 @@ export async function GET(request: NextRequest) {
   const rateLimited = await enforceRouteRateLimit(request);
   if (rateLimited) return rateLimited;
 
-  const cachedResponse = await getCachedPlatformAnalytics();
-  if (cachedResponse) {
-    return NextResponse.json(cachedResponse, {
-      status: 200,
-      headers: getAnalyticsHeaders("hit"),
-    });
-  }
-
-  const db = getDb();
-
-  if (!db) {
-    return NextResponse.json(
-      { error: "Analytics service unavailable" },
-      { status: 503 }
-    );
-  }
-
   try {
-    const metrics = await fetchPlatformAnalytics(db);
-    const payload = buildPlatformAnalyticsResponse(metrics);
-
-    await setCachedPlatformAnalytics(payload, ANALYTICS_CACHE_TTL_SECONDS);
-
-    return NextResponse.json(payload, {
+    const result = await getOrLoadPlatformAnalytics(async () => {
+      const db = getDb();
+      if (!db) return null;
+      const metrics = await fetchPlatformAnalytics(db);
+      return buildPlatformAnalyticsResponse(metrics);
+    });
+    if (!result) {
+      return NextResponse.json({ error: "Analytics service unavailable" }, { status: 503 });
+    }
+    return NextResponse.json(result.payload, {
       status: 200,
-      headers: getAnalyticsHeaders("miss"),
+      headers: getAnalyticsHeaders(result.cache),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Internal server error";

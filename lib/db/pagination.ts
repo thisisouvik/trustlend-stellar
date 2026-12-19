@@ -1,0 +1,105 @@
+import { isUuid } from "@/lib/http/request-validation";
+
+export const MAX_CURSOR_LENGTH = 256;
+
+export type CursorKind = "timestamp" | "numeric";
+export type CursorDirection = "asc" | "desc";
+
+export interface KeysetCursor<V extends string = string> {
+  /** Exact sort column value (UTC ISO-8601 timestamp or decimal string). */
+  v: V;
+  /** UUID tie-breaker for deterministic keyset ordering. */
+  id: string;
+  /** Sort field identifier to prevent reusing a cursor across different sorts. */
+  by?: string;
+  /** Sort direction to prevent reusing a cursor across incompatible directions. */
+  dir?: CursorDirection;
+}
+
+export interface DecodeCursorOptions {
+  kind: CursorKind;
+  by?: string;
+  dir?: CursorDirection;
+}
+
+export class InvalidCursorError extends Error {
+  constructor(message = "Invalid cursor") {
+    super(message);
+    this.name = "InvalidCursorError";
+  }
+}
+
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+const DECIMAL_VALUE = /^-?\d+(?:\.\d{1,12})?$/;
+
+export function clampLimit(value: number | undefined, defaultLimit: number, maxLimit: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return defaultLimit;
+  const floored = Math.floor(value);
+  if (floored < 1) return defaultLimit;
+  return Math.min(floored, maxLimit);
+}
+
+export function encodeKeysetCursor(cursor: KeysetCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function isValidCursorValue(value: unknown, kind: CursorKind): value is string {
+  if (typeof value !== "string") return false;
+  if (kind === "numeric") {
+    return DECIMAL_VALUE.test(value);
+  }
+  return ISO_UTC_TIMESTAMP.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+export function decodeKeysetCursor(
+  raw: string | null | undefined,
+  options: DecodeCursorOptions,
+): KeysetCursor | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_CURSOR_LENGTH || !BASE64URL_PATTERN.test(trimmed)) {
+    return null;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(trimmed, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const candidate = parsed as Record<string, unknown>;
+
+  if (!isValidCursorValue(candidate.v, options.kind)) return null;
+  if (!isUuid(candidate.id)) return null;
+
+  if (options.by !== undefined && candidate.by !== options.by) return null;
+  if (options.dir !== undefined && candidate.dir !== options.dir) return null;
+  if (candidate.dir !== undefined && candidate.dir !== "asc" && candidate.dir !== "desc") {
+    return null;
+  }
+
+  return {
+    v: candidate.v,
+    id: candidate.id,
+    ...(typeof candidate.by === "string" ? { by: candidate.by } : {}),
+    ...(candidate.dir === "asc" || candidate.dir === "desc" ? { dir: candidate.dir } : {}),
+  };
+}
+
+/**
+ * Slice a `limit + 1` query result into a bounded page plus an opaque cursor.
+ */
+export function buildKeysetPage<T>(
+  rows: readonly T[],
+  limit: number,
+  cursorFromRow: (row: T) => KeysetCursor,
+): { items: T[]; hasMore: boolean; nextCursor: string | null } {
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : [...rows];
+  const last = items[items.length - 1];
+  const nextCursor = hasMore && last ? encodeKeysetCursor(cursorFromRow(last)) : null;
+  return { items, hasMore, nextCursor };
+}

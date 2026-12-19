@@ -9,8 +9,14 @@
  * numbers at this boundary so the rest of the app never has to.
  */
 
-import { asc, desc, eq, gt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql, type SQL } from "drizzle-orm";
 import type { Db, PooledDb } from "@/lib/db/client";
+import {
+  buildKeysetPage,
+  clampLimit,
+  decodeKeysetCursor,
+  InvalidCursorError,
+} from "@/lib/db/pagination";
 import { lendingPools, loans, profiles } from "@/lib/db/schema";
 
 export type AnyDb = Db | PooledDb;
@@ -36,16 +42,15 @@ export interface Pool {
 export interface PoolFetchOptions {
   status?: "active" | "paused" | "closed";
   limit?: number;
-  offset?: number;
+  cursor?: string;
   orderBy?: "created_at" | "available_liquidity";
   orderDirection?: "asc" | "desc";
 }
 
 export interface PoolFetchResult {
   pools: Pool[];
-  totalCount: number;
-  estimatedTotalCount: number;
   hasMore: boolean;
+  nextCursor: string | null;
 }
 
 const POOL_COLUMNS = {
@@ -66,28 +71,63 @@ const POOL_COLUMNS = {
 // FETCH FUNCTIONS
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Fetch pools with optional filtering and pagination. */
+/** Fetch pools with optional filtering and bounded keyset cursor pagination. */
 export async function fetchPools(db: AnyDb, options: PoolFetchOptions = {}): Promise<PoolFetchResult> {
-  const { status, limit = 10, offset = 0, orderBy = "created_at", orderDirection = "desc" } = options;
+  const { status, limit = 10, cursor, orderBy = "created_at", orderDirection = "desc" } = options;
 
-  const validLimit = Math.min(Math.max(Math.floor(limit) || 10, 1), 100);
-  const validOffset = Math.max(Math.floor(offset) || 0, 0);
+  const validLimit = clampLimit(limit, 10, 100);
+  const cursorKind = orderBy === "available_liquidity" ? "numeric" : "timestamp";
+  const decodedCursor = cursor
+    ? decodeKeysetCursor(cursor, { kind: cursorKind, by: orderBy, dir: orderDirection })
+    : null;
+  if (cursor && !decodedCursor) {
+    throw new InvalidCursorError("Invalid cursor");
+  }
 
-  const where: SQL | undefined = status ? eq(lendingPools.status, status) : undefined;
+  const conditions: SQL[] = [];
+  if (status) {
+    conditions.push(eq(lendingPools.status, status));
+  }
+
   const orderColumn = orderBy === "available_liquidity" ? lendingPools.availableLiquidity : lendingPools.createdAt;
-  const order = orderDirection === "asc" ? asc(orderColumn) : desc(orderColumn);
+  if (decodedCursor) {
+    const comparator = orderDirection === "asc" ? sql`>` : sql`<`;
+    const typedCursorValue =
+      orderBy === "available_liquidity"
+        ? sql`${decodedCursor.v}::numeric`
+        : sql`${decodedCursor.v}::timestamptz`;
+    conditions.push(
+      sql`(${orderColumn}, ${lendingPools.id}) ${comparator} (${typedCursorValue}, ${decodedCursor.id}::uuid)`,
+    );
+  }
 
-  const [rows, [{ count }]] = await Promise.all([
-    db.select(POOL_COLUMNS).from(lendingPools).where(where).orderBy(order).limit(validLimit).offset(validOffset),
-    db.select({ count: sql<number>`count(*)::int` }).from(lendingPools).where(where),
-  ]);
+  const where: SQL | undefined = conditions.length > 0 ? and(...conditions) : undefined;
+  const orderClauses =
+    orderDirection === "asc"
+      ? [asc(orderColumn), asc(lendingPools.id)]
+      : [desc(orderColumn), desc(lendingPools.id)];
 
-  const pools = rows.map(mapRawPoolToPool);
+  const rows = await db
+    .select({
+      ...POOL_COLUMNS,
+      cursor_at: sql<string>`to_char(${lendingPools.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
+    .from(lendingPools)
+    .where(where)
+    .orderBy(...orderClauses)
+    .limit(validLimit + 1);
+
+  const page = buildKeysetPage(rows, validLimit, (row) => ({
+    v: orderBy === "available_liquidity" ? String(row.available_liquidity) : (row.cursor_at || toIso(row.created_at)),
+    id: row.id,
+    by: orderBy,
+    dir: orderDirection,
+  }));
+
   return {
-    pools,
-    totalCount: count,
-    estimatedTotalCount: count,
-    hasMore: validOffset + pools.length < count,
+    pools: page.items.map(mapRawPoolToPool),
+    hasMore: page.hasMore,
+    nextCursor: page.nextCursor,
   };
 }
 
@@ -125,13 +165,28 @@ export interface PendingLoanSummary {
   borrower_profile: { full_name: string | null } | null;
 }
 
+export interface AdminDashboardPoolsOptions {
+  poolLimit?: number;
+  loanLimit?: number;
+}
+
 /** Pools + pending loans (with borrower name) for the admin pool dashboard. */
-export async function fetchAdminDashboardPools(db: AnyDb): Promise<{
+export async function fetchAdminDashboardPools(
+  db: AnyDb,
+  options: AdminDashboardPoolsOptions = {},
+): Promise<{
   pools: Pool[];
   pendingLoans: PendingLoanSummary[];
 }> {
+  const poolLimit = clampLimit(options.poolLimit, 100, 200);
+  const loanLimit = clampLimit(options.loanLimit, 100, 200);
+
   const [poolRows, loanRows] = await Promise.all([
-    db.select(POOL_COLUMNS).from(lendingPools).orderBy(desc(lendingPools.createdAt)),
+    db
+      .select(POOL_COLUMNS)
+      .from(lendingPools)
+      .orderBy(desc(lendingPools.createdAt), desc(lendingPools.id))
+      .limit(poolLimit),
     db
       .select({
         id: loans.id,
@@ -146,7 +201,8 @@ export async function fetchAdminDashboardPools(db: AnyDb): Promise<{
       .from(loans)
       .leftJoin(profiles, eq(profiles.id, loans.borrowerId))
       .where(eq(loans.status, "requested"))
-      .orderBy(asc(loans.requestedAt)),
+      .orderBy(asc(loans.requestedAt), asc(loans.id))
+      .limit(loanLimit),
   ]);
 
   return {

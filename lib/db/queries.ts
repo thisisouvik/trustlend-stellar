@@ -6,8 +6,9 @@
  * render an empty state when DATABASE_URL is not configured.
  */
 
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
+import { buildKeysetPage, clampLimit, decodeKeysetCursor } from "@/lib/db/pagination";
 import {
   cronAlerts,
   cronExecutionLogs,
@@ -82,13 +83,16 @@ export async function getLedgerByRef(
   db: Db | null,
   refType: string,
   refIds: string[],
+  limit = 200,
 ): Promise<LedgerRow[]> {
   if (!db || refIds.length === 0) return [];
+  const boundedLimit = clampLimit(limit, 200, 500);
   const rows = await db
     .select()
     .from(ledgerTransactions)
     .where(and(eq(ledgerTransactions.refType, refType), inArray(ledgerTransactions.refId, refIds)))
-    .orderBy(desc(ledgerTransactions.createdAt));
+    .orderBy(desc(ledgerTransactions.createdAt), desc(ledgerTransactions.id))
+    .limit(boundedLimit);
   return rows.map(ledgerToRow);
 }
 
@@ -137,13 +141,43 @@ export interface MarketplaceLoan {
   onchain_loan_id: number | null;
 }
 
+export interface MarketplaceLoanPageOptions {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface MarketplaceLoanPage {
+  loans: MarketplaceLoan[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
 /**
  * Open loan requests for the lender marketplace: requested/approved loans that
  * are not yet fully funded, with the borrower's display name, wallet and trust
- * score. Ordered oldest-first so early requests get seen.
+ * score. Bounded keyset pagination ordered oldest-first by (created_at, id) so
+ * PostgreSQL can scan `idx_loans_open_created_id` directly.
  */
-export async function getMarketplaceLoans(db: Db | null): Promise<MarketplaceLoan[]> {
-  if (!db) return [];
+export async function getMarketplaceLoansPage(
+  db: Db | null,
+  options: MarketplaceLoanPageOptions = {},
+): Promise<MarketplaceLoanPage> {
+  if (!db) return { loans: [], hasMore: false, nextCursor: null };
+  const limit = clampLimit(options.limit, 20, 100);
+  const decodedCursor = options.cursor
+    ? decodeKeysetCursor(options.cursor, { kind: "timestamp", by: "created_at", dir: "asc" })
+    : null;
+
+  // Literal IN/comparison matches the partial index predicate on every plan.
+  const conditions = [
+    sql`${loans.status} in ('requested', 'approved') and ${loans.fundedAmount} < ${loans.principalAmount}`,
+  ];
+  if (decodedCursor) {
+    conditions.push(
+      sql`(${loans.createdAt}, ${loans.id}) > (${decodedCursor.v}::timestamptz, ${decodedCursor.id}::uuid)`,
+    );
+  }
+
   const rows = await db
     .select({
       id: loans.id,
@@ -155,29 +189,51 @@ export async function getMarketplaceLoans(db: Db | null): Promise<MarketplaceLoa
       borrower_name: profiles.fullName,
       borrower_wallet: profiles.walletAddress,
       trust_score: reputationSnapshots.scoreTotal,
+      created_at: loans.createdAt,
+      cursor_at: sql<string>`to_char(${loans.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       lender_count: sql<number>`(select count(*)::int from ${loanFundings} lf where lf.loan_id = ${loans.id})`,
       onchain_loan_id: sql<number | null>`(${loans.metadata}->>'onchain_loan_id')::int`,
     })
     .from(loans)
     .leftJoin(profiles, eq(profiles.id, loans.borrowerId))
     .leftJoin(reputationSnapshots, eq(reputationSnapshots.userId, loans.borrowerId))
-    .where(and(inArray(loans.status, ["requested", "approved"]), lt(loans.fundedAmount, loans.principalAmount)))
-    .orderBy(asc(loans.createdAt));
+    .where(and(...conditions))
+    .orderBy(asc(loans.createdAt), asc(loans.id))
+    .limit(limit + 1);
 
-  return rows.map((r) => ({
-    id: r.id,
-    principal_amount: Number(r.principal_amount),
-    funded_amount: Number(r.funded_amount),
-    lender_count: r.lender_count ?? 0,
-    apr_bps: r.apr_bps,
-    duration_days: r.duration_days,
-    borrower_id: r.borrower_id,
-    borrower_name:
-      r.borrower_name && r.borrower_name.trim() !== "" ? r.borrower_name : `Borrower ${r.borrower_id.slice(0, 6)}`,
-    borrower_wallet: r.borrower_wallet ?? "",
-    trust_score: r.trust_score ?? 250,
-    onchain_loan_id: r.onchain_loan_id ?? null,
+  const page = buildKeysetPage(rows, limit, (row) => ({
+    v: row.cursor_at || row.created_at.toISOString(),
+    id: row.id,
+    by: "created_at",
+    dir: "asc",
   }));
+
+  return {
+    loans: page.items.map((r) => ({
+      id: r.id,
+      principal_amount: Number(r.principal_amount),
+      funded_amount: Number(r.funded_amount),
+      lender_count: r.lender_count ?? 0,
+      apr_bps: r.apr_bps,
+      duration_days: r.duration_days,
+      borrower_id: r.borrower_id,
+      borrower_name:
+        r.borrower_name && r.borrower_name.trim() !== "" ? r.borrower_name : `Borrower ${r.borrower_id.slice(0, 6)}`,
+      borrower_wallet: r.borrower_wallet ?? "",
+      trust_score: r.trust_score ?? 250,
+      onchain_loan_id: r.onchain_loan_id ?? null,
+    })),
+    hasMore: page.hasMore,
+    nextCursor: page.nextCursor,
+  };
+}
+
+export async function getMarketplaceLoans(
+  db: Db | null,
+  options: MarketplaceLoanPageOptions = {},
+): Promise<MarketplaceLoan[]> {
+  const page = await getMarketplaceLoansPage(db, options);
+  return page.loans;
 }
 
 export async function getRecentCronExecutionLogs(

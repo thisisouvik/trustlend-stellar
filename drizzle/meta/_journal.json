@@ -57,6 +57,13 @@
       "when": 1797552000001,
       "tag": "0007_reconcile_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797712351645,
+      "tag": "0008_performance_indexes_keyset_pagination",
+      "breakpoints": true
     }
   ]
 }

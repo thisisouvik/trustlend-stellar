@@ -13,7 +13,7 @@ import {
 } from "@/lib/stellar/explorer";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { getMarketplaceLoans, getProfile } from "@/lib/db/queries";
+import { getMarketplaceLoansPage, getProfile } from "@/lib/db/queries";
 import { metaString } from "@/lib/db/metadata";
 import { ledgerToRow } from "@/lib/db/rows";
 import { ledgerTransactions } from "@/lib/db/schema";
@@ -36,6 +36,21 @@ function readSearchParam(
   return Array.isArray(value) ? value[0] : value;
 }
 
+function buildMarketplaceHref(params: {
+  sort: string;
+  maxDurationDays: number | null;
+  highReputationOnly: boolean;
+  cursor?: string | null;
+}) {
+  const search = new URLSearchParams();
+  if (params.sort !== DEFAULT_SORT) search.set("sort", params.sort);
+  if (params.maxDurationDays !== null) search.set("maxDuration", String(params.maxDurationDays));
+  if (params.highReputationOnly) search.set("highReputation", "true");
+  if (params.cursor) search.set("cursor", params.cursor);
+  const query = search.toString();
+  return query ? `/dashboard/lender/marketplace?${query}` : "/dashboard/lender/marketplace";
+}
+
 export default async function LenderMarketplacePage({
   searchParams,
 }: {
@@ -48,6 +63,7 @@ export default async function LenderMarketplacePage({
   const maxDurationDays = parseDurationFilter(
     readSearchParam(resolvedSearchParams, "maxDuration"),
   );
+  const cursor = readSearchParam(resolvedSearchParams, "cursor")?.trim() || undefined;
 
   const { user } = await requireAuthenticatedUser("lender");
   const walletAddress =
@@ -56,7 +72,7 @@ export default async function LenderMarketplacePage({
 
   const db = getDb();
 
-  const [fundedTxRows, openLoans] = await Promise.all([
+  const [fundedTxRows, openLoansPage] = await Promise.all([
     db
       ? db
           .select()
@@ -65,8 +81,10 @@ export default async function LenderMarketplacePage({
           .orderBy(desc(ledgerTransactions.createdAt))
           .limit(20)
       : Promise.resolve([]),
-    getMarketplaceLoans(db),
+    getMarketplaceLoansPage(db, { cursor, limit: 20 }),
   ]);
+
+  const openLoans = openLoansPage.loans;
 
   const fundedTxs = fundedTxRows.map(ledgerToRow);
   const marketplaceLoans = openLoans
@@ -389,6 +407,33 @@ export default async function LenderMarketplacePage({
                     : "Try a different sort option, a longer duration, or turn off the high-reputation filter."
                 }
               />
+              {(cursor || openLoansPage.hasMore) && (
+                <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "1rem" }}>
+                  {cursor && (
+                    <a
+                      href={buildMarketplaceHref({ sort, maxDurationDays, highReputationOnly })}
+                      className="workspace-button workspace-button--secondary"
+                      style={{ textDecoration: "none" }}
+                    >
+                      First page
+                    </a>
+                  )}
+                  {openLoansPage.hasMore && openLoansPage.nextCursor && (
+                    <a
+                      href={buildMarketplaceHref({
+                        sort,
+                        maxDurationDays,
+                        highReputationOnly,
+                        cursor: openLoansPage.nextCursor,
+                      })}
+                      className="workspace-button workspace-button--secondary"
+                      style={{ textDecoration: "none" }}
+                    >
+                      Next page
+                    </a>
+                  )}
+                </div>
+              )}
             </article>
 
             <article className="workspace-card workspace-card--full">

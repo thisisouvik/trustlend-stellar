@@ -38,6 +38,7 @@ vi.mock("@/lib/db/client", () => ({ getDb: () => mockGetDb() }));
 import { POST as deposit } from "@/app/api/pools/deposit/route";
 import { POST as withdraw } from "@/app/api/pools/withdraw/route";
 import { PlatformWalletError } from "@/lib/stellar/platform-wallet";
+import { PaymentPendingError } from "@/lib/stellar/rpc";
 
 function request(path: string, body: Record<string, unknown>, idempotencyKey = "test-withdrawal-request-1") {
   return new NextRequest(`http://localhost${path}`, {
@@ -170,6 +171,27 @@ describe("POST /api/pools/withdraw", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).error).toMatch(/PLATFORM_WALLET_SECRET/);
     expect(db.calls.filter((c) => c.method === "update").length).toBe(5);
+  });
+
+  it("keeps funds reserved and saves the hash when RPC cannot confirm a payout", async () => {
+    const db = createFakeDb();
+    queueWithdrawReads(db);
+    db.queue([{ id: "reservation-1" }]);
+    db.queue([{ id: POSITION_ID }]);
+    db.queue([{ id: POOL_ID }]);
+    db.queue([]);
+    mockGetDb.mockReturnValue(db);
+    mockPayout.mockRejectedValue(new PaymentPendingError(HASH));
+
+    const res = await withdraw(request("/api/pools/withdraw", { positionId: POSITION_ID, amount: 40 }));
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ status: "pending", txHash: HASH });
+    const updates = db.calls.filter((call) => call.method === "set");
+    expect(updates).toHaveLength(3);
+    expect(updates[2].args[0]).toEqual({
+      metadata: { withdrawalIdempotencyKey: "test-withdrawal-request-1", txHash: HASH, lenderAddress: LENDER },
+    });
+    expect(mockSync).not.toHaveBeenCalled();
   });
 
   it("returns 502 when the Stellar submission itself fails", async () => {

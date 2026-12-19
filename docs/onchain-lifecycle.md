@@ -45,9 +45,13 @@ unknown transaction, `422` mismatch, `502` Horizon unavailable.
 | `POST /api/loans/repay` | borrower wallet | every lender of the loan + `PLATFORM_FEE_WALLET`; total ≥ `amount` | `TL-RPY:` |
 | `POST /api/pools/withdraw` | *server-signed* payout from `PLATFORM_WALLET_SECRET` to the lender | — | `TL-WDR:` |
 
-Pool withdrawals previously reduced the position without moving any XLM. They
-are now paid from the platform wallet by the server and refused (HTTP 503) when
-`PLATFORM_WALLET_SECRET` is not configured.
+The server signs pool withdrawals with `PLATFORM_WALLET_SECRET` and refuses them
+with HTTP 503 if the key is missing. It submits each payment through Stellar RPC
+and waits for confirmation. Only a successful payment returns HTTP 200.
+An explicit rejection or on-chain failure releases the reserved funds.
+If the outcome is unknown, HTTP 202 returns the transaction hash and the funds
+stay reserved. An operator must reconcile the pending withdrawal using the hash
+in `ledger_transactions.metadata.txHash` before releasing funds or retrying.
 
 ## Loan lifecycle on the LendingContract (Phase 2.2)
 
@@ -115,6 +119,8 @@ payment ────────────────────────
 | `ADMIN_SECRET_KEY` | Signs `activate_loan`, `record_payment`, `update_pool_state`, `set_pool_config` |
 | `NEXT_PUBLIC_PLATFORM_STELLAR_ADDRESS` / `PLATFORM_FEE_WALLET` | Deposit and fee destination the routes verify against |
 | `PLATFORM_WALLET_SECRET` | Pays pool withdrawals |
+| `NEXT_PUBLIC_SOROBAN_RPC_URL` | Account checks, payment submission and confirmation, and contract calls |
+| `NEXT_PUBLIC_STELLAR_HORIZON_URL` | Verification of client-submitted payment operations |
 
 `stellar keys show trustlend-admin` prints the admin secret after a deploy.
 

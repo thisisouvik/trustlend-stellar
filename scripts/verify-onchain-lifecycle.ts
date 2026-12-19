@@ -22,17 +22,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  Account,
   Asset,
   BASE_FEE,
   Contract,
-  Horizon,
   Keypair,
   Memo,
   Operation,
   TransactionBuilder,
   rpc,
 } from "@stellar/stellar-sdk";
+import { createRpcServer, submitPayment } from "../lib/stellar/rpc";
 
 // ── Env loading (before importing app modules that read process.env) ─────────
 const envArg = process.argv.find((a) => a.startsWith("--env-file="))?.split("=")[1] ?? ".env.local";
@@ -45,8 +44,6 @@ if (fs.existsSync(envPath)) {
 }
 process.env.NEXT_PUBLIC_ONCHAIN_LOAN_LIFECYCLE = "required";
 
-const HORIZON = process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org";
-const RPC = process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org";
 const PASSPHRASE = process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ?? "Test SDF Network ; September 2015";
 const FRIENDBOT = process.env.NEXT_PUBLIC_STELLAR_FRIENDBOT_URL ?? "https://friendbot.stellar.org";
 
@@ -59,8 +56,7 @@ async function main() {
 
   const lendingId = lifecycle.lendingContractId();
   const admin = lifecycle.requireAdminSigner();
-  const horizon = new Horizon.Server(HORIZON);
-  const soroban = new rpc.Server(RPC);
+  const soroban = createRpcServer();
 
   const step = (msg: string) => console.log(`\n▶ ${msg}`);
   const ok = (msg: string) => console.log(`  ✔ ${msg}`);
@@ -105,8 +101,8 @@ async function main() {
   }
 
   async function pay(from: Keypair, to: string, amount: string, memo: string) {
-    const account = await horizon.loadAccount(from.publicKey());
-    const tx = new TransactionBuilder(new Account(from.publicKey(), account.sequenceNumber()), {
+    const account = await soroban.getAccount(from.publicKey());
+    const tx = new TransactionBuilder(account, {
       fee: "10000",
       networkPassphrase: PASSPHRASE,
     })
@@ -115,7 +111,7 @@ async function main() {
       .setTimeout(120)
       .build();
     tx.sign(from);
-    const res = await horizon.submitTransaction(tx);
+    const res = await submitPayment(soroban, tx);
     return res.hash;
   }
 

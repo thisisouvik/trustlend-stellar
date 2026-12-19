@@ -20,9 +20,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-
-const SOROBAN_RPC_URL =
-  process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org";
+import { createRpcServer } from "./rpc";
 
 const NETWORK_PASSPHRASE =
   process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ??
@@ -76,9 +74,7 @@ export async function invokeSigned(params: {
   timeoutSecs?: number;
 }): Promise<InvokeResult> {
   const { contractId, method, args, signer } = params;
-  const server = new rpc.Server(SOROBAN_RPC_URL, {
-    allowHttp: SOROBAN_RPC_URL.startsWith("http://"),
-  });
+  const server = createRpcServer();
 
   const account = await server.getAccount(signer.publicKey());
   const contract = new Contract(contractId);
@@ -133,9 +129,7 @@ export async function invokeReadOnly(params: {
   args: xdr.ScVal[];
   sourceAddress: string;
 }): Promise<unknown> {
-  const server = new rpc.Server(SOROBAN_RPC_URL, {
-    allowHttp: SOROBAN_RPC_URL.startsWith("http://"),
-  });
+  const server = createRpcServer();
   const account = await server.getAccount(params.sourceAddress);
   const contract = new Contract(params.contractId);
 
@@ -155,27 +149,24 @@ export async function invokeReadOnly(params: {
 }
 
 /**
- * Fetch the latest ledger close time (unix seconds) from Horizon. Used to
- * evaluate overdue windows against on-chain ledger time rather than wall-clock.
- * Falls back to the current system time on any failure.
+ * Evaluate overdue windows using the latest ledger close time in Unix seconds.
+ * Use the system clock if RPC is unavailable or returns an invalid timestamp.
  */
 export async function getLedgerTimeSecs(): Promise<number> {
-  const horizon =
-    process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org";
   try {
-    const res = await fetch(`${horizon}/ledgers?order=desc&limit=1`, {
-      headers: { Accept: "application/json" },
+    const server = createRpcServer();
+    const { closeTime } = await server.getLatestLedger().catch((error: unknown) => {
+      // A newer ledger format can break SDK header decoding. The raw RPC
+      // response still carries closeTime separately from the XDR fields.
+      if (error instanceof TypeError && error.message.startsWith("XDR Read Error:")) {
+        return server._getLatestLedger();
+      }
+      throw error;
     });
-    if (!res.ok) throw new Error(`Horizon ${res.status}`);
-    const json = (await res.json()) as {
-      _embedded?: { records?: Array<{ closed_at?: string }> };
-    };
-    const closedAt = json._embedded?.records?.[0]?.closed_at;
-    if (closedAt) {
-      return Math.floor(new Date(closedAt).getTime() / 1000);
-    }
+    // Accept Unix seconds only. A millisecond timestamp would mark loans overdue.
+    if (/^[1-9]\d{0,9}$/.test(closeTime)) return Number(closeTime);
   } catch {
-    // fall through to wall-clock
+    // Keep default management running during RPC outages.
   }
   return Math.floor(Date.now() / 1000);
 }

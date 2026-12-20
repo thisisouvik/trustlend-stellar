@@ -1403,6 +1403,50 @@ fn test_update_floating_rate() {
     assert_eq!(loan_after.interest_rate_bps, 2000);
 }
 
+#[test]
+fn near_maturity_repricing_preserves_fees_interest_and_payments() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(&env, &client, &admin, &borrower, &asset, &InterestRateModel::Fixed);
+    let original = client.get_loan(&id);
+    let half_day = 43_200;
+    env.ledger().set_timestamp(original.due_at - half_day);
+    client.switch_rate_model(&borrower, &id);
+    let fee = original.total_due * 50 / 10_000;
+    let scheduled = original.total_due + fee;
+
+    client.update_floating_rate(&admin, &id, &1000);
+    assert_eq!(client.get_loan(&id).remaining_due, scheduled);
+    let paid = original.amount + 1;
+    assert_eq!(client.record_payment(&admin, &id, &paid), LoanStatus::Active);
+
+    let forward = |rate: i128| original.amount * rate * i128::from(half_day) / (10_000 * 365 * 86_400);
+    let expected = scheduled - forward(1000) + forward(2000);
+    client.update_floating_rate(&admin, &id, &2000);
+    let repriced = client.get_loan(&id);
+    assert_eq!(repriced.total_due, expected);
+    assert_eq!(repriced.remaining_due, expected - paid);
+
+    env.ledger().set_timestamp(original.due_at);
+    client.update_floating_rate(&admin, &id, &0);
+    assert_eq!(client.get_loan(&id).remaining_due, expected - paid);
+    assert_eq!(client.record_payment(&admin, &id, &(expected - paid)), LoanStatus::Repaid);
+}
+
+#[test]
+fn rate_decrease_settles_fully_prepaid_repriced_balance() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(&env, &client, &admin, &borrower, &asset, &InterestRateModel::Floating);
+    let paid = client.get_loan(&id).total_due - 1;
+    client.record_payment(&admin, &id, &paid);
+    client.update_floating_rate(&admin, &id, &0);
+    let loan = client.get_loan(&id);
+    assert_eq!(loan.total_due, paid);
+    assert_eq!(loan.remaining_due, 0);
+    assert_eq!(loan.status, LoanStatus::Repaid);
+}
+
 /// update_floating_rate panics on a Fixed-rate loan.
 #[test]
 #[should_panic(expected = "Loan is not using floating rate model")]

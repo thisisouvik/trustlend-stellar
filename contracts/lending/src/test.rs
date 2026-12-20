@@ -863,6 +863,15 @@ fn create_request_struct(
 }
 
 #[test]
+#[should_panic(expected = "Unauthorised: caller is not admin")]
+fn pause_signer_cannot_whitelist_asset() {
+    let (env, contract_id, _, _, _, signer, _) = setup_with_multisig();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let target = Address::generate(&env);
+    client.whitelist_asset(&signer, &target);
+}
+
+#[test]
 fn test_setup_multisig() {
     let (env, contract_id, admin, _borrower, _collateral_asset, signer1, signer2) =
         setup_with_multisig();

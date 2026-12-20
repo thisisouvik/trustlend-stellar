@@ -1,26 +1,33 @@
 import { get, put } from "@vercel/blob";
 import { requestS3 } from "./s3";
 
+export function storageProvider() {
+  const provider = process.env.STORAGE_PROVIDER || (process.env.S3_ENDPOINT ? "s3" : "vercel-blob");
+  if (provider !== "s3" && provider !== "vercel-blob") throw new Error("Unsupported STORAGE_PROVIDER");
+  return provider;
+}
+
 export function isDocumentStorageConfigured(): boolean {
-  return Boolean(process.env.S3_ENDPOINT || process.env.BLOB_READ_WRITE_TOKEN);
+  return storageProvider() === "s3"
+    ? Boolean(process.env.S3_ENDPOINT && process.env.S3_BUCKET &&
+        process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY)
+    : Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 }
 
 export async function saveKycDocument(path: string, file: File, contentType: string) {
-  if (!process.env.S3_ENDPOINT) {
-    return put(path, file, { access: "private", contentType, addRandomSuffix: false });
+  if (storageProvider() === "vercel-blob") {
+    await put(path, file, { access: "private", contentType, addRandomSuffix: false });
+    return { pathname: path };
   }
 
   const result = await requestS3("PUT", path, await file.arrayBuffer(), contentType);
   await result.body?.cancel();
   if (!result.ok) throw new Error(`S3 document upload returned ${result.status}`);
-  return {
-    pathname: path,
-    url: `/api/admin/kyc/document?path=${encodeURIComponent(path)}`,
-  };
+  return { pathname: path };
 }
 
 export async function readKycDocument(path: string) {
-  if (!process.env.S3_ENDPOINT) {
+  if (storageProvider() === "vercel-blob") {
     const result = await get(path, { access: "private", useCache: false });
     return result?.stream ? { stream: result.stream, contentType: result.blob.contentType } : null;
   }

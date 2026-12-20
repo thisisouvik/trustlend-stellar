@@ -43,3 +43,18 @@ it("rejects paths that would escape the configured bucket before sending credent
   await expect(requestS3("GET", "../outside.pdf")).rejects.toThrow("Invalid S3 document key");
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+it("round trips a private object through the selected provider without returning a bucket URL", async () => {
+  vi.stubEnv("STORAGE_PROVIDER", "s3");
+  const { saveKycDocument, readKycDocument } = await import("@/lib/storage/object-store");
+  const fetchMock = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response())
+    .mockResolvedValueOnce(new Response("%PDF", { headers: { "content-type": "application/pdf" } }));
+  vi.stubGlobal("fetch", fetchMock);
+  const key = "kyc/user/id.pdf";
+  expect(await saveKycDocument(key, new File(["%PDF"], "id.pdf"), "application/pdf"))
+    .toEqual({ pathname: key });
+  const result = await readKycDocument(key);
+  expect(await new Response(result?.stream).text()).toBe("%PDF");
+  expect(fetchMock.mock.calls.map(([, options]) => options?.method)).toEqual(["PUT", "GET"]);
+});

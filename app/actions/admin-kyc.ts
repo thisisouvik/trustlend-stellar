@@ -6,6 +6,7 @@
  */
 
 import { desc, eq, inArray, sql } from "drizzle-orm";
+import { documentUrl } from "@/lib/storage/access";
 import { requireApiAdmin } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { profiles, reputationSnapshots } from "@/lib/db/schema";
@@ -85,8 +86,9 @@ export interface PendingKycDocument {
 
 export async function getPendingKYCDocuments(): Promise<PendingKycDocument[] | null> {
   try {
+    let admin;
     try {
-      await requireApiAdmin();
+      admin = await requireApiAdmin();
     } catch {
       return null;
     }
@@ -112,7 +114,7 @@ export async function getPendingKYCDocuments(): Promise<PendingKycDocument[] | n
       kyc_status: doc.kycStatus,
       // Documents are private; admins view them through the streaming route.
       government_id_url: doc.documentPath
-        ? `/api/admin/kyc/document?path=${encodeURIComponent(doc.documentPath)}`
+        ? documentUrl(admin.id, doc.documentPath)
         : "",
       submitted_at: doc.kycSubmittedAt ? doc.kycSubmittedAt.toISOString() : "",
     }));

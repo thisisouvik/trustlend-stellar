@@ -226,12 +226,13 @@ export function resolveAssetPrice(
 export function computeLtvBps(params: {
   remainingDueStroops: bigint;
   xlmPriceUsd: number;
+} & ({ collateralValueUsd: number } | {
   collateralAmount: bigint;
   collateralDecimals: number;
   collateralPriceUsd: number;
-}): number {
+})): number {
   const debtUsd = (Number(params.remainingDueStroops) / 1e7) * params.xlmPriceUsd;
-  const collateralUsd =
+  const collateralUsd = "collateralValueUsd" in params ? params.collateralValueUsd :
     (Number(params.collateralAmount) / 10 ** params.collateralDecimals) *
     params.collateralPriceUsd;
 
@@ -251,11 +252,12 @@ interface OnchainLoan {
   borrower: string;
   status: string;
   remainingDue: bigint;
-  collateralAsset: string;
-  collateralAmount: bigint;
+  collateralAsset?: string;
+  collateralAmount?: bigint;
 }
 
 function extractEnumVariant(val: unknown): string {
+  if (Array.isArray(val)) return String(val[0]);
   if (val && typeof val === "object") return Object.keys(val as object)[0];
   return String(val);
 }
@@ -277,7 +279,7 @@ async function getOnchainLoan(
     status: extractEnumVariant(raw.status),
     remainingDue: BigInt(raw.remaining_due as string | number),
     collateralAsset: raw.collateral_asset as string,
-    collateralAmount: BigInt(raw.collateral_amount as string | number),
+    collateralAmount: raw.collateral_amount == null ? undefined : BigInt(raw.collateral_amount as string | number),
   };
 }
 
@@ -313,23 +315,6 @@ async function getLiquidationThresholdBps(
     sourceAddress: cfg.adminAddress,
   });
   return Number(result);
-}
-
-/**
- * Check if a loan is eligible for liquidation (Issue #157).
- * Returns true if the grace period has expired and the loan can be liquidated.
- */
-async function checkLiquidationEligibility(
-  cfg: KeeperConfig,
-  loanId: number
-): Promise<boolean> {
-  const result = await invokeReadOnly({
-    contractId: cfg.lendingContractId,
-    method: "check_liquidation_eligibility",
-    args: [u32(loanId)],
-    sourceAddress: cfg.adminAddress,
-  });
-  return Boolean(result);
 }
 
 // ─── Candidate discovery ──────────────────────────────────────────────────────
@@ -479,42 +464,70 @@ export async function runLiquidationKeeper(
         continue;
       }
 
-      const collateralPrice = resolveAssetPrice(pricedCfg, loan.collateralAsset);
-      if (!collateralPrice) {
-        summary.skipped++;
-        console.warn(
-          `[liquidation-keeper] Loan #${loanId}: no price configured for collateral asset ${loan.collateralAsset} — skipping.`
-        );
-        continue;
-      }
-
-      const reputationScore = await getReputationScore(cfg, loan.borrower);
-      const thresholdBps = await getLiquidationThresholdBps(
-        cfg,
-        reputationScore,
-        cfg.defaultAssetVolatilityBps
-      );
-      const ltvBps = computeLtvBps({
-        remainingDueStroops: loan.remainingDue,
-        xlmPriceUsd: pricedCfg.xlmPriceUsd,
-        collateralAmount: loan.collateralAmount,
-        collateralDecimals: collateralPrice.decimals,
-        collateralPriceUsd: collateralPrice.priceUsd,
+      const grace = await invokeReadOnly({
+        contractId: cfg.lendingContractId,
+        method: "liquidation_grace_status",
+        args: [u32(loanId)],
+        sourceAddress: cfg.adminAddress,
       });
-
-      if (!shouldLiquidate(ltvBps, thresholdBps)) {
+      if (grace === "start" && !cfg.dryRun) {
+        if (!signer) throw new Error("ADMIN_SECRET_KEY is required to start the liquidation grace period");
+        await invokeSigned({
+          contractId: cfg.lendingContractId,
+          method: "start_or_update_grace_period",
+          args: [addr(cfg.adminAddress), u32(loanId)],
+          signer,
+        });
+      }
+      if (grace === "healthy") {
         summary.healthy++;
         continue;
       }
-
-      // Check grace period eligibility (Issue #157)
-      // If health factor is below 1.0, borrower gets 12 hours to top up collateral
-      const isEligible = await checkLiquidationEligibility(cfg, loanId);
-      if (!isEligible) {
+      if (grace !== "eligible") {
+        if (grace !== "start" && grace !== "waiting") {
+          throw new Error("Unexpected liquidation grace status");
+        }
         summary.skipped++;
-        console.log(
-          `[liquidation-keeper] Loan #${loanId}: undercollateralized but grace period active — skipping.`
-        );
+        continue;
+      }
+
+      const entries = loan.collateralAsset && loan.collateralAmount !== undefined
+        ? [{ asset: loan.collateralAsset, amount: loan.collateralAmount }]
+        : await invokeReadOnly({
+            contractId: cfg.lendingContractId,
+            method: "get_user_collateral_entries",
+            args: [addr(loan.borrower)],
+            sourceAddress: cfg.adminAddress,
+          }) as { asset: string; amount: bigint }[];
+      let collateralUsd = 0;
+      for (const entry of entries) {
+        const price = resolveAssetPrice(pricedCfg, entry.asset);
+        if (!price) {
+          collateralUsd = NaN;
+          break;
+        }
+        collateralUsd += Number(entry.amount) / 10 ** price.decimals * price.priceUsd;
+      }
+      if (!Number.isFinite(collateralUsd)) {
+        summary.skipped++;
+        continue;
+      }
+      const debt = loan.collateralAsset ? loan.remainingDue : BigInt(await invokeReadOnly({
+        contractId: cfg.lendingContractId,
+        method: "get_active_debt",
+        args: [addr(loan.borrower)],
+        sourceAddress: cfg.adminAddress,
+      }) as bigint);
+      const thresholdBps = await getLiquidationThresholdBps(
+        cfg, await getReputationScore(cfg, loan.borrower), cfg.defaultAssetVolatilityBps
+      );
+      const ltvBps = computeLtvBps({
+        remainingDueStroops: debt,
+        xlmPriceUsd: pricedCfg.xlmPriceUsd,
+        collateralValueUsd: collateralUsd,
+      });
+      if (!shouldLiquidate(ltvBps, thresholdBps)) {
+        summary.healthy++;
         continue;
       }
 

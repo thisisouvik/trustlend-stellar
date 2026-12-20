@@ -235,9 +235,9 @@ describe("runLiquidationKeeper", () => {
     mockInvokeReadOnly
       .mockResolvedValueOnce(1) // get_loan_count
       .mockResolvedValueOnce(scValLoan()) // get_loan
-      .mockResolvedValueOnce(500) // get_reputation_score
-      .mockResolvedValueOnce(8000) // calculate_liquidation_threshold
-      .mockResolvedValueOnce(true); // check_liquidation_eligibility (grace period over, #157)
+      .mockResolvedValueOnce("eligible")
+      .mockResolvedValueOnce(500)
+      .mockResolvedValueOnce(8000);
     mockInvokeSigned.mockResolvedValueOnce({ hash: "abc123", returnValue: null });
 
     const cfg: KeeperConfig = { ...BASE_CFG, source: "chain" };
@@ -250,13 +250,59 @@ describe("runLiquidationKeeper", () => {
     expect(call.method).toBe("mark_defaulted");
   });
 
+  it("starts grace once, waits, then defaults an eligible current-format loan", async () => {
+    let status = "start";
+    mockInvokeReadOnly.mockImplementation(async ({ method }) => {
+      switch (method) {
+        case "get_loan_count": return 1;
+        case "get_loan": return { id: 1, borrower: "GBORROWER", status: ["Active"], remaining_due: 1000000000n };
+        case "liquidation_grace_status": return status;
+        case "get_user_collateral_entries": return [{ asset: "GCOLLATERAL", amount: 100000000n }];
+        case "get_active_debt": return 1000000000n;
+        case "get_reputation_score": return 500;
+        case "calculate_liquidation_threshold": return 8000;
+        default: throw new Error(method);
+      }
+    });
+    mockInvokeSigned.mockImplementation(async ({ method }) => {
+      if (method === "start_or_update_grace_period") status = "waiting";
+      return { hash: "tx" };
+    });
+    const signer = {} as never;
+    await runLiquidationKeeper(BASE_CFG, signer);
+    await runLiquidationKeeper(BASE_CFG, signer);
+    status = "eligible";
+    expect((await runLiquidationKeeper(BASE_CFG, signer)).liquidated).toBe(1);
+    expect(mockInvokeSigned.mock.calls.map(([call]) => call.method))
+      .toEqual(["start_or_update_grace_period", "mark_defaulted"]);
+  });
+
+  it.each([
+    ["start", false, 1],
+    ["start", true, 0],
+    ["waiting", false, 0],
+    ["healthy", false, 0],
+  ] as const)("handles grace status %s in dryRun=%s", async (status, dryRun, submissions) => {
+    mockInvokeReadOnly.mockResolvedValueOnce(1).mockResolvedValueOnce(scValLoan({ status: ["Active"], collateral_asset: undefined, collateral_amount: undefined }))
+      .mockResolvedValueOnce(status);
+    const summary = await runLiquidationKeeper({ ...BASE_CFG, dryRun }, {} as never);
+    expect(summary.skipped + summary.healthy).toBe(1);
+    expect(summary.failed).toBe(0);
+    expect(mockInvokeSigned).toHaveBeenCalledTimes(submissions);
+    if (submissions) {
+      expect(mockInvokeSigned).toHaveBeenCalledWith(expect.objectContaining({
+        method: "start_or_update_grace_period", args: [{ addr: "GADMIN" }, { u32: 1 }],
+      }));
+    }
+  });
+
   it("does not submit anything in dry-run mode", async () => {
     mockInvokeReadOnly
       .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(scValLoan())
+      .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce(500)
-      .mockResolvedValueOnce(8000)
-      .mockResolvedValueOnce(true); // grace period over
+      .mockResolvedValueOnce(8000);
 
     const cfg: KeeperConfig = { ...BASE_CFG, source: "chain", dryRun: true };
     const summary = await runLiquidationKeeper(cfg, null);
@@ -271,6 +317,7 @@ describe("runLiquidationKeeper", () => {
       .mockResolvedValueOnce(
         scValLoan({ collateral_amount: (1_000n * 10_000_000n).toString() }) // well collateralized
       )
+      .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce(500)
       .mockResolvedValueOnce(8000);
 
@@ -295,7 +342,7 @@ describe("runLiquidationKeeper", () => {
   it("skips a loan whose collateral asset has no configured price", async () => {
     mockInvokeReadOnly
       .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce(scValLoan({ collateral_asset: "GUNPRICED" }));
+      .mockResolvedValueOnce(scValLoan({ collateral_asset: "GUNPRICED" })).mockResolvedValueOnce("eligible");
 
     const cfg: KeeperConfig = { ...BASE_CFG, source: "chain" };
     const summary = await runLiquidationKeeper(cfg, {} as never);
@@ -316,9 +363,9 @@ describe("runLiquidationKeeper", () => {
     mockInvokeReadOnly
       .mockResolvedValueOnce(1)
       .mockResolvedValueOnce(scValLoan())
+      .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce(500)
-      .mockResolvedValueOnce(8000)
-      .mockResolvedValueOnce(true); // grace period over
+      .mockResolvedValueOnce(8000);
 
     const cfg: KeeperConfig = { ...BASE_CFG, source: "chain", dryRun: false };
     const summary = await runLiquidationKeeper(cfg, null);
@@ -335,9 +382,9 @@ describe("runLiquidationKeeper", () => {
 
     mockInvokeReadOnly
       .mockResolvedValueOnce(scValLoan({ id: 7 }))
+      .mockResolvedValueOnce("eligible")
       .mockResolvedValueOnce(500)
-      .mockResolvedValueOnce(8000)
-      .mockResolvedValueOnce(true); // grace period over
+      .mockResolvedValueOnce(8000);
     mockInvokeSigned.mockResolvedValueOnce({ hash: "xyz", returnValue: null });
 
     const cfg: KeeperConfig = {

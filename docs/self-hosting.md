@@ -3,7 +3,7 @@
 The stack runs on one Linux host with Docker Engine and Compose v2. It uses
 PostgreSQL 16 through PgBouncer in transaction mode, Valkey 8 for rate limits
 and analytics caching, and a private MinIO bucket for KYC documents. A worker
-calls the existing scheduled endpoints. Prometheus scrapes the authenticated
+runs scheduled tasks directly through BullMQ. Prometheus scrapes the authenticated
 app metrics endpoint and Grafana provisions Prometheus as its default data
 source. Mailpit captures development email.
 
@@ -119,11 +119,20 @@ SMTP on port 1025 inside the Compose network. The app submits its existing
 email templates to Mailpit's send API. Set `MAILPIT_URL=` and supply the Resend
 settings if you need delivery outside the local inbox. [Mailpit send API](https://mailpit.axllent.org/docs/api-v1/)
 
-The worker runs payment reminders, default management and reputation scoring
-at the UTC times in `vercel.json`. Set `ENABLE_ONCHAIN_KEEPERS=true` after
-configuring the price oracle and liquidation signer and contract IDs. This
-schedules those jobs every five minutes. Run one worker per deployment and
-use a single scheduler for those endpoints.
+Run `npm run worker` with DATABASE_URL and REDIS_URL (or VALKEY_HOST and
+VALKEY_PASSWORD). Compose supplies these. The worker polls prices every 5s
+using the existing dry-run publisher, checks defaults every minute, checks
+payments every 5 minutes and updates reputation hourly. Liquidation checks
+run every 30s when ENABLE_ONCHAIN_KEEPERS=true. Keep this flag consistent
+across replicas. Use only one scheduler system per deployment. The HTTP cron
+routes remain independent manual triggers and do not share worker leases.
+
+Run `npm run webhooks:listener` with the same Redis configuration to enqueue
+deliveries. Without Redis the listener retains direct delivery. Failed jobs
+retry with exponential backoff up to four total attempts. Inspect dead-letter
+events in worker logs and the most recent 2000 failed jobs in the BullMQ
+trustlend-keepers queue. Delivery is at least once. Restrict access to Valkey
+because queued payloads can include borrower information.
 
 ## Deploy on a single VM
 

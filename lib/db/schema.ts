@@ -230,6 +230,10 @@ export const lendingPools = pgTable(
     index("idx_lending_pools_status").on(t.status),
     index("idx_lending_pools_status_available").on(t.status, t.availableLiquidity),
     index("idx_lending_pools_created_at_desc").on(t.createdAt),
+    index("idx_lending_pools_created_id").on(t.createdAt, t.id),
+    index("idx_lending_pools_status_created_id").on(t.status, t.createdAt, t.id),
+    index("idx_lending_pools_available_id").on(t.availableLiquidity, t.id),
+    index("idx_lending_pools_status_available_id").on(t.status, t.availableLiquidity, t.id),
   ],
 );
 
@@ -255,6 +259,8 @@ export const poolPositions = pgTable(
   (t) => [
     index("idx_pool_positions_lender_id").on(t.lenderId),
     index("idx_pool_positions_pool_id").on(t.poolId),
+    // Non-unique: lenders may hold closed historical positions alongside an active one.
+    index("idx_pool_positions_lender_pool").on(t.lenderId, t.poolId),
   ],
 );
 
@@ -290,15 +296,23 @@ export const loans = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [
-    index("idx_loans_borrower_id").on(t.borrowerId),
-    index("idx_loans_pool_id").on(t.poolId),
-    index("idx_loans_status").on(t.status),
-    index("idx_loans_due_at").on(t.dueAt),
-    index("idx_loans_borrower_status").on(t.borrowerId, t.status),
-    index("idx_loans_rate_model").on(t.rateModel),
-    index("idx_loans_status_funded").on(t.status, t.fundedAmount),
-  ],
+  (t) => {
+    const open = sql`${t.status} in ('requested', 'approved') and ${t.fundedAmount} < ${t.principalAmount}`;
+    return [
+      index("idx_loans_borrower_id").on(t.borrowerId),
+      index("idx_loans_pool_id").on(t.poolId),
+      index("idx_loans_status").on(t.status),
+      index("idx_loans_due_at").on(t.dueAt),
+      index("idx_loans_borrower_status").on(t.borrowerId, t.status),
+      index("idx_loans_rate_model").on(t.rateModel),
+      index("idx_loans_status_funded").on(t.status, t.fundedAmount),
+      index("idx_loans_status_requested_id").on(t.status, t.requestedAt, t.id),
+      index("idx_loans_requested_id").on(t.requestedAt, t.id),
+      index("idx_loans_open_created_id").on(t.createdAt, t.id).where(open),
+      index("idx_loans_open_apr_id").on(t.aprBps, t.id).where(open),
+      index("idx_loans_open_duration_id").on(t.durationDays, t.id).where(open),
+    ];
+  },
 );
 
 export const loanRepayments = pgTable(
@@ -320,6 +334,7 @@ export const loanRepayments = pgTable(
   (t) => [
     index("idx_loan_repayments_loan_id").on(t.loanId),
     index("idx_loan_repayments_payer_id").on(t.payerId),
+    index("idx_loan_repayments_paid_id").on(t.paidAt, t.id),
     uniqueIndex("idx_loan_repayments_tx_ref").on(t.txRef).where(sql`${t.txRef} IS NOT NULL`),
   ],
 );
@@ -490,6 +505,11 @@ export const ledgerTransactions = pgTable(
   (t) => [
     index("idx_ledger_transactions_user_id_created_at").on(t.userId, t.createdAt),
     index("idx_ledger_transactions_status").on(t.status),
+    index("idx_ledger_transactions_ref").on(t.refType, t.refId),
+    // A single loan can have many contributions. Seek its latest one directly.
+    index("idx_ledger_funding_latest")
+      .on(t.refId, t.createdAt, t.id)
+      .where(sql`${t.refType} = 'loan_fund'`),
     uniqueIndex("idx_ledger_transactions_anchor_tx_id").on(t.anchorTxId),
     uniqueIndex("idx_ledger_withdrawal_idempotency")
       .on(t.userId, sql`(${t.metadata}->>'withdrawalIdempotencyKey')`)

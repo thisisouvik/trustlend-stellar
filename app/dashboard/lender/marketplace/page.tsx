@@ -6,14 +6,13 @@ import {
   presentLenderMetrics,
 } from "@/lib/dashboard/metrics";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
-import { getFundingProgress } from "@/lib/loans/funding";
 import {
   buildStellarTxVerificationUrl,
   isLikelyTxHash,
 } from "@/lib/stellar/explorer";
 import { and, desc, eq } from "drizzle-orm";
-import { getDb, getReadDb } from "@/lib/db/client";
-import { getMarketplaceLoans, getProfile } from "@/lib/db/queries";
+import { getDb } from "@/lib/db/client";
+import { getMarketplaceLoansPage, getProfile } from "@/lib/db/queries";
 import { metaString } from "@/lib/db/metadata";
 import { ledgerToRow } from "@/lib/db/rows";
 import { ledgerTransactions } from "@/lib/db/schema";
@@ -21,7 +20,6 @@ import {
   DEFAULT_SORT,
   DURATION_FILTER_OPTIONS,
   HIGH_REPUTATION_THRESHOLD,
-  filterMarketplaceLoans,
   parseDurationFilter,
   parseSortOption,
 } from "@/lib/dashboard/marketplace";
@@ -36,6 +34,21 @@ function readSearchParam(
   return Array.isArray(value) ? value[0] : value;
 }
 
+function buildMarketplaceHref(params: {
+  sort: string;
+  maxDurationDays: number | null;
+  highReputationOnly: boolean;
+  cursor?: string | null;
+}) {
+  const search = new URLSearchParams();
+  if (params.sort !== DEFAULT_SORT) search.set("sort", params.sort);
+  if (params.maxDurationDays !== null) search.set("maxDuration", String(params.maxDurationDays));
+  if (params.highReputationOnly) search.set("highReputation", "true");
+  if (params.cursor) search.set("cursor", params.cursor);
+  const query = search.toString();
+  return query ? `/dashboard/lender/marketplace?${query}` : "/dashboard/lender/marketplace";
+}
+
 export default async function LenderMarketplacePage({
   searchParams,
 }: {
@@ -48,6 +61,7 @@ export default async function LenderMarketplacePage({
   const maxDurationDays = parseDurationFilter(
     readSearchParam(resolvedSearchParams, "maxDuration"),
   );
+  const cursor = readSearchParam(resolvedSearchParams, "cursor")?.trim() || undefined;
 
   const { user } = await requireAuthenticatedUser("lender");
   const walletAddress =
@@ -56,7 +70,7 @@ export default async function LenderMarketplacePage({
 
   const db = getDb();
 
-  const [fundedTxRows, openLoans] = await Promise.all([
+  const [fundedTxRows, openLoansPage] = await Promise.all([
     db
       ? db
           .select()
@@ -65,35 +79,12 @@ export default async function LenderMarketplacePage({
           .orderBy(desc(ledgerTransactions.createdAt))
           .limit(20)
       : Promise.resolve([]),
-    getMarketplaceLoans(getReadDb()),
+    getMarketplaceLoansPage(db, { cursor, sort, maxDurationDays, highReputationOnly }),
   ]);
 
   const fundedTxs = fundedTxRows.map(ledgerToRow);
-  const marketplaceLoans = openLoans
-    .map((loan) => ({
-      id: String(loan.id),
-      principal_amount: Number(loan.principal_amount ?? 0),
-      funded_amount: Number(loan.funded_amount ?? 0),
-      lender_count: Number(loan.lender_count ?? 0),
-      apr_bps: Number(loan.apr_bps ?? 0),
-      duration_days: Number(loan.duration_days ?? 30),
-      trust_score: Number(loan.trust_score ?? 250),
-      borrower_name: String(
-        loan.borrower_name ?? `Borrower ${String(loan.borrower_id).slice(0, 6)}`,
-      ),
-      borrower_wallet: String(loan.borrower_wallet ?? ""),
-      onchain_loan_id: loan.onchain_loan_id ?? null,
-    }))
-    // Drop anything already at 100% (the query filters these too; belt and braces).
-    .filter((loan) => !getFundingProgress(loan.principal_amount, loan.funded_amount).isFullyFunded);
-
-  const visibleMarketplaceLoans = filterMarketplaceLoans(marketplaceLoans, {
-    sort,
-    maxDurationDays,
-    highReputationOnly,
-    highReputationThreshold: HIGH_REPUTATION_THRESHOLD,
-  });
-
+  const marketplaceLoans = openLoansPage.loans;
+  const hasFilters = highReputationOnly || maxDurationDays !== null;
   const profile = await getProfile(db, user.id);
 
   return (
@@ -338,7 +329,7 @@ export default async function LenderMarketplacePage({
                 <h2 className="workspace-card-title" style={{ margin: 0 }}>
                   Open Requests
                 </h2>
-                {visibleMarketplaceLoans.length > 0 ? (
+                {marketplaceLoans.length > 0 ? (
                   <span
                     style={{
                       background: "color-mix(in srgb, var(--danger) 15%, transparent)",
@@ -349,7 +340,7 @@ export default async function LenderMarketplacePage({
                       fontWeight: 700,
                     }}
                   >
-                    {visibleMarketplaceLoans.length} open
+                    {marketplaceLoans.length} on this page
                   </span>
                 ) : (
                   <span
@@ -365,30 +356,45 @@ export default async function LenderMarketplacePage({
                     0 matches
                   </span>
                 )}
-                {(sort !== DEFAULT_SORT ||
-                  highReputationOnly ||
-                  maxDurationDays !== null) &&
-                marketplaceLoans.length > 0 ? (
-                  <span style={{ fontSize: "0.78rem", opacity: 0.65 }}>
-                    from {marketplaceLoans.length} total requests
-                  </span>
-                ) : null}
               </div>
 
               <LoanMarketplace
-                loans={visibleMarketplaceLoans}
+                loans={marketplaceLoans}
                 lenderWallet={walletAddress}
-                emptyStateTitle={
-                  marketplaceLoans.length === 0
-                    ? "All loans are funded!"
-                    : "No loans match these filters"
-                }
+                emptyStateTitle={hasFilters ? "No loans match these filters" : "No open loan requests"}
                 emptyStateDescription={
-                  marketplaceLoans.length === 0
-                    ? "No open loan requests right now. Check back soon."
-                    : "Try a different sort option, a longer duration, or turn off the high-reputation filter."
+                  hasFilters
+                    ? "Try a longer duration or turn off the high-reputation filter."
+                    : "Check back soon for new loan requests."
                 }
               />
+              {(cursor || openLoansPage.hasMore) && (
+                <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "1rem" }}>
+                  {cursor && (
+                    <a
+                      href={buildMarketplaceHref({ sort, maxDurationDays, highReputationOnly })}
+                      className="workspace-button workspace-button--secondary"
+                      style={{ textDecoration: "none" }}
+                    >
+                      First page
+                    </a>
+                  )}
+                  {openLoansPage.hasMore && openLoansPage.nextCursor && (
+                    <a
+                      href={buildMarketplaceHref({
+                        sort,
+                        maxDurationDays,
+                        highReputationOnly,
+                        cursor: openLoansPage.nextCursor,
+                      })}
+                      className="workspace-button workspace-button--secondary"
+                      style={{ textDecoration: "none" }}
+                    >
+                      Next page
+                    </a>
+                  )}
+                </div>
+              )}
             </article>
 
             <article className="workspace-card workspace-card--full">

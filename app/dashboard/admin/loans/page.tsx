@@ -6,33 +6,123 @@ import {
   getAdminDashboardMetrics,
   presentAdminMetrics,
 } from "@/lib/dashboard/metrics";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { buildKeysetPage, decodeKeysetCursor } from "@/lib/db/pagination";
 import { loanToRow, repaymentToRow } from "@/lib/db/rows";
 import { ledgerTransactions, loanRepayments, loans as loansTable } from "@/lib/db/schema";
 import { buildStellarTxVerificationUrl, extractPossibleTxHash, isLikelyTxHash } from "@/lib/stellar/explorer";
 import { formatCurrency } from "@/lib/utils/formatting";
+import { PageLinks } from "../PageLinks";
 
-export default async function AdminLoansPage() {
+const PAGE_SIZE = 40;
+
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function readSearchParam(
+  params: Record<string, string | string[] | undefined>,
+  key: string,
+) {
+  const value = params[key];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function AdminLoansPage({
+  searchParams,
+}: {
+  searchParams?: SearchParams;
+}) {
+  const resolvedSearchParams = (await searchParams) ?? {};
+  const rawLoansCursor = readSearchParam(resolvedSearchParams, "loansCursor");
+  const rawRepaymentsCursor = readSearchParam(resolvedSearchParams, "repaymentsCursor");
+  const loansCursor = decodeKeysetCursor(rawLoansCursor, {
+    kind: "timestamp",
+    by: "requested_at",
+    dir: "desc",
+  });
+  const repaymentsCursor = decodeKeysetCursor(rawRepaymentsCursor, {
+    kind: "timestamp",
+    by: "paid_at",
+    dir: "desc",
+  });
+
+  const cursors = {
+    loansCursor: loansCursor ? rawLoansCursor : undefined,
+    repaymentsCursor: repaymentsCursor ? rawRepaymentsCursor : undefined,
+  };
+
   const { user } = await requireTradeVaultAdmin();
   const metrics = await getAdminDashboardMetrics();
   const walletAddress = String(user.walletAddress ?? "") || null;
   const walletConnected = Boolean(walletAddress);
 
   const db = getDb();
-  const [loanRows, repaymentRows, ledgerRepays] = db
+  const [loanQueryRows, repaymentQueryRows] = db
     ? await Promise.all([
-        db.select().from(loansTable).orderBy(desc(loansTable.requestedAt)).limit(40),
-        db.select().from(loanRepayments).orderBy(desc(loanRepayments.paidAt)).limit(40),
         db
-          .select({ ref_id: ledgerTransactions.refId, metadata: ledgerTransactions.metadata })
-          .from(ledgerTransactions)
-          .where(eq(ledgerTransactions.refType, "loan_repay")),
+          .select({
+            ...getTableColumns(loansTable),
+            cursor_at: sql<string>`to_char(${loansTable.requestedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+          })
+          .from(loansTable)
+          .where(
+            loansCursor
+              ? sql`(${loansTable.requestedAt}, ${loansTable.id}) < (${loansCursor.v}::timestamptz, ${loansCursor.id}::uuid)`
+              : undefined,
+          )
+          .orderBy(desc(loansTable.requestedAt), desc(loansTable.id))
+          .limit(PAGE_SIZE + 1),
+        db
+          .select({
+            ...getTableColumns(loanRepayments),
+            cursor_at: sql<string>`to_char(${loanRepayments.paidAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+          })
+          .from(loanRepayments)
+          .where(
+            repaymentsCursor
+              ? sql`(${loanRepayments.paidAt}, ${loanRepayments.id}) < (${repaymentsCursor.v}::timestamptz, ${repaymentsCursor.id}::uuid)`
+              : undefined,
+          )
+          .orderBy(desc(loanRepayments.paidAt), desc(loanRepayments.id))
+          .limit(PAGE_SIZE + 1),
       ])
-    : [[], [], []];
+    : [[], []];
 
-  const loans = loanRows.map(loanToRow);
-  const repayments = repaymentRows.map(repaymentToRow);
+  const loansPage = buildKeysetPage(loanQueryRows, PAGE_SIZE, (row) => ({
+    v: row.cursor_at || row.requestedAt.toISOString(),
+    id: row.id,
+    by: "requested_at",
+    dir: "desc",
+  }));
+  const repaymentsPage = buildKeysetPage(repaymentQueryRows, PAGE_SIZE, (row) => ({
+    v: row.cursor_at || row.paidAt.toISOString(),
+    id: row.id,
+    by: "paid_at",
+    dir: "desc",
+  }));
+
+  const loans = loansPage.items.map(loanToRow);
+  const repayments = repaymentsPage.items.map(repaymentToRow);
+  const repaymentIds = repayments
+    .filter((payment) => !extractPossibleTxHash(payment.tx_ref))
+    .map((payment) => payment.id);
+
+  // Fetch fallback tx hashes only for repayments on this page via idx_ledger_transactions_ref.
+  const ledgerRepays = db && repaymentIds.length > 0
+    ? await db
+        .selectDistinctOn([ledgerTransactions.refId], {
+          ref_id: ledgerTransactions.refId,
+          metadata: ledgerTransactions.metadata,
+        })
+        .from(ledgerTransactions)
+        .where(and(
+          eq(ledgerTransactions.refType, "loan_repay"),
+          inArray(ledgerTransactions.refId, repaymentIds),
+        ))
+        .orderBy(ledgerTransactions.refId, desc(ledgerTransactions.createdAt), desc(ledgerTransactions.id))
+        .limit(repaymentIds.length)
+    : [];
+
   const oldHashesMap: Record<string, string> = {};
 
   for (const r of ledgerRepays) {
@@ -63,8 +153,8 @@ export default async function AdminLoansPage() {
           available={0}
           inLoansOrPools={sanctionedAmount}
           pending={paidAmount}
-          inLoansLabel="Sanctioned"
-          pendingLabel="Repaid"
+          inLoansLabel="Sanctioned on page"
+          pendingLabel="Repaid on page"
           compact
         />
       )}
@@ -109,6 +199,14 @@ export default async function AdminLoansPage() {
                 </tbody>
               </table>
             </div>
+            <PageLinks
+              path="/dashboard/admin/loans"
+              cursors={cursors}
+              name="loansCursor"
+              next={loansPage.nextCursor}
+              firstLabel="Newest loans"
+              nextLabel="Older loans"
+            />
 
             <section className="workspace-card workspace-card--full">
               <h2 className="workspace-card-title">Repayment verification links</h2>
@@ -130,10 +228,7 @@ export default async function AdminLoansPage() {
                       </tr>
                     ) : (
                       repayments.map((payment) => {
-                        let txHash = extractPossibleTxHash(payment.tx_ref) ?? "";
-                        if (!txHash || txHash.trim().length < 5) {
-                           txHash = oldHashesMap[String(payment.id)] ?? "";
-                        }
+                        const txHash = extractPossibleTxHash(payment.tx_ref) ?? oldHashesMap[payment.id] ?? "";
                         return (
                           <tr key={String(payment.id)}>
                             <td>{String(payment.loan_id).slice(0, 8)}</td>
@@ -194,6 +289,14 @@ export default async function AdminLoansPage() {
                   </tbody>
                 </table>
               </div>
+              <PageLinks
+                path="/dashboard/admin/loans"
+                cursors={cursors}
+                name="repaymentsCursor"
+                next={repaymentsPage.nextCursor}
+                firstLabel="Newest repayments"
+                nextLabel="Older repayments"
+              />
             </section>
           </>
         )}

@@ -15,7 +15,7 @@ https://trustlend.xyz/api
 
 ## 1. Retrieve Lending Pools
 
-Fetch the active liquidity pools on the platform, including current deposit interest rates (APR) and liquidity statuses.
+Fetch lending pools and their current deposit rates and liquidity. Omit `status` to include all pool statuses.
 
 ### Endpoint
 `GET /api/pools`
@@ -24,8 +24,11 @@ Fetch the active liquidity pools on the platform, including current deposit inte
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `status` | `string` | No | Filter pools by status (`active` or `paused`). |
+| `status` | `string` | No | Filter pools by status (`active`, `paused`, or `closed`). |
 | `limit` | `integer` | No | Limit the number of pools returned (default: `10`, max: `100`). |
+| `cursor` | `string` | No | Opaque keyset cursor returned as `pagination.nextCursor` by the previous page. |
+| `orderBy` | `string` | No | Sort column (`created_at` or `available_liquidity`, default: `created_at`). |
+| `orderDirection` | `string` | No | Sort direction (`asc` or `desc`, default: `desc`). |
 
 ### Headers
 ```http
@@ -45,19 +48,22 @@ Accept: application/json
       "apr_bps": 1200,
       "total_liquidity": 150000,
       "available_liquidity": 120000,
-      "created_at": "2026-06-25T21:27:34.000Z"
-      "id": "b0f77d33-a5a4-4a27-811c-fb567c7f8888",
-      "name": "XLM Liquidity Pool Alpha",
-      "description": "Base pool for standard XLM micro-loans",
-      "status": "active",
-      "apr_bps": 1500,
-      "total_liquidity": 50000,
-      "available_liquidity": 35000,
-      "created_at": "2026-06-26T18:11:38.000Z"
+      "total_borrowed": 30000,
+      "borrow_cap": null,
+      "created_at": "2026-06-25T21:27:34.000Z",
+      "updated_at": "2026-06-25T21:27:34.000Z"
     }
-  ]
+  ],
+  "pagination": {
+    "limit": 1,
+    "hasMore": true,
+    "nextCursor": "eyJ2IjoiMjAyNi0wNi0yNVQyMToyNzozNC4wMDAwMDBaIiwiaWQiOiJjMWY3N2QzMy1lNWQ0LTRhNTctODczZC1mYjQ5OWM3Zjk5OTkiLCJieSI6ImNyZWF0ZWRfYXQiLCJkaXIiOiJkZXNjIn0"
+  }
 }
 ```
+
+### Pagination
+Start without a cursor. Pass `pagination.nextCursor` as `cursor` on the next request and keep `status`, `orderBy`, and `orderDirection` unchanged. Stop when `hasMore` is false and `nextCursor` is null. The old `offset` and `estimatedTotal` response fields have been removed. Non-zero offsets, malformed cursors, and cursors from a different sort return `400 Bad Request`.
 
 ### Examples
 

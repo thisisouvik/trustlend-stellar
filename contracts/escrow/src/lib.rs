@@ -500,14 +500,6 @@ impl EscrowContract {
     // ── Private helpers ───────────────────────────────────────────────────────
 
     fn assert_admin(env: &Env, caller: &Address) {
-        let multisig_admins: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&DataKey::MultisigAdmins)
-            .unwrap_or(Vec::new(env));
-        if !multisig_admins.is_empty() && multisig_admins.iter().any(|a| a == *caller) {
-            return;
-        }
         let admin: Address = env
             .storage()
             .instance()

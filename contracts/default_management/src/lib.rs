@@ -98,7 +98,7 @@ impl DefaultManagementContract {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         caller.require_auth();
-        Self::assert_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
     }
 
@@ -452,15 +452,17 @@ impl DefaultManagementContract {
         }
     }
 
-    fn assert_admin(env: &Env, caller: &Address) {
-        let multisig_admins: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&DataKey::MultisigAdmins)
-            .unwrap_or(Vec::new(env));
-        if !multisig_admins.is_empty() && multisig_admins.iter().any(|a| a == *caller) {
-            return;
+    fn assert_governance_admin(env: &Env, caller: &Address) {
+        if let Some(linked) = env.storage().instance().get::<_, Address>(&DataKey::MultiSigAdmin) {
+            if *caller != linked {
+                panic!("Unauthorised: caller is not a multisig admin");
+            }
+        } else {
+            Self::assert_admin(env, caller);
         }
+    }
+
+    fn assert_admin(env: &Env, caller: &Address) {
         let admin: Address = env
             .storage()
             .instance()
@@ -540,7 +542,7 @@ impl DefaultManagementContract {
     /// `setup_multisig` (still callable by the single admin) overwrites and
     /// always re-adds the admin to — that would let one key re-grant itself
     /// unilateral control of the fund, or lock the linked multisig out.
-    /// Before linking, the caller must be a configured multisig admin.
+    /// Payouts require a linked multisig contract.
     fn assert_insurance_authority(env: &Env, caller: &Address) {
         let linked: Option<Address> = env.storage().instance().get(&DataKey::MultiSigAdmin);
         match linked {
@@ -548,7 +550,7 @@ impl DefaultManagementContract {
                 panic!("Unauthorised: caller is not the linked multisig admin contract")
             }
             Some(_) => {}
-            None => Self::assert_multisig_admin(env, caller),
+            None => panic!("Multisig not configured"),
         }
     }
 

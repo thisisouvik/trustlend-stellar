@@ -169,6 +169,7 @@ services:
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
       VALKEY_HOST: valkey
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+      REDIS_URL: ${REDIS_URL:-}
       S3_ENDPOINT: http://minio:9000
       S3_BUCKET: trustlend-kyc
       S3_ACCESS_KEY_ID: trustlend-app

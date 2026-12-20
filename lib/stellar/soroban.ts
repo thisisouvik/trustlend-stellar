@@ -10,7 +10,13 @@ import {
   rpc,
 } from "@stellar/stellar-sdk";
 import { signTransactionWithWallet } from "@/lib/stellar/wallet";
-import { redis } from "@/lib/services/redis";
+
+// Wallet code also runs in browsers. Keep TCP dependencies and cache
+// credentials on the server.
+async function serverCache() {
+  if (typeof window !== "undefined") return null;
+  return (await import("@/lib/services/redis")).redis;
+}
 
 export const SOROBAN_RPC_URL =
   process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ??
@@ -182,16 +188,15 @@ export async function simulateContractCall({
   args,
   callerAddress,
 }: CallContractOptions): Promise<unknown> {
-  const cacheKey =
-    "soroban-cache:" + contractId + ":" + method + ":" +
-    args.map((arg) => arg.toXDR("base64")).join(",");
-
+  const redis = await serverCache();
+  let cacheKey: string | undefined;
   if (redis) {
     try {
-      const cached = await redis.get<string>(cacheKey);
-      if (cached !== null && cached !== undefined) {
-        return parseValue(typeof cached === "string" ? cached : JSON.stringify(cached));
-      }
+      const version = await redis.get(`soroban-version:${contractId}`) ?? "0";
+      cacheKey = `soroban-cache:${contractId}:${version}:${method}:` +
+        args.map((arg) => arg.toXDR("base64")).join(",");
+      const cached = await redis.get(cacheKey);
+      if (cached !== null) return parseValue(cached);
     } catch (error) {
       console.error("[Redis] Cache read failed:", error);
     }
@@ -216,7 +221,7 @@ export async function simulateContractCall({
     ? decodeScVal(simulation.result.retval)
     : null;
 
-  if (redis && result !== null && result !== undefined) {
+  if (redis && cacheKey && result !== null && result !== undefined) {
     try {
       await redis.set(cacheKey, stringifyValue(result), { ex: 180 });
     } catch (error) {
@@ -245,13 +250,12 @@ function parseValue(json: string): unknown {
 }
 
 export async function invalidateContractCache(contractId: string): Promise<void> {
+  const redis = await serverCache();
   if (!redis) return;
   try {
-    const keys = await redis.keys("soroban-cache:" + contractId + ":*");
-    if (keys.length > 0) {
-      await redis.del(...keys);
-      console.log("[Redis] Invalidated " + keys.length + " cache keys for contract " + contractId);
-    }
+    // Switch namespaces instead of scanning the entire shared keyspace.
+    // Keep the version longer than the 180-second lifetime of cached reads.
+    await redis.set(`soroban-version:${contractId}`, crypto.randomUUID(), { ex: 360 });
   } catch (error) {
     console.error("[Redis] Cache invalidation failed:", error);
   }

@@ -1,8 +1,6 @@
-import { Ratelimit } from "@upstash/ratelimit";
 import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
-import { upstashRedis } from "@/lib/services/redis";
-import { commandValkey, isValkeyConfigured } from "@/lib/services/valkey";
+import { redis, slidingWindow, type RateLimitResult } from "@/lib/services/redis";
 
 type WindowUnit = "s" | "m" | "h";
 type WindowString = `${number} ${WindowUnit}`;
@@ -10,13 +8,6 @@ type WindowString = `${number} ${WindowUnit}`;
 type RateLimitPolicy = {
   limit: number;
   window: WindowString;
-};
-
-type RateLimitResult = {
-  success: boolean;
-  limit: number;
-  remaining: number;
-  reset: number;
 };
 
 const MAX_LOCAL_BUCKETS = 10_000;
@@ -70,9 +61,7 @@ const ROUTE_PATTERN_POLICIES: Array<{ pattern: RegExp; policy: RateLimitPolicy }
   { pattern: /^\/api\/admin\/pools\/[^/]+\/borrow-cap$/, policy: { limit: 10, window: "1 m" } },
 ];
 
-const localWindowStore = new Map<string, { count: number; reset: number }>();
-
-const ratelimiters = new Map<string, Ratelimit>();
+const localWindowStore = new Map<string, number[]>();
 
 function getPolicy(pathname: string): RateLimitPolicy {
   const exact = ROUTE_POLICIES[pathname];
@@ -96,119 +85,32 @@ function getWindowMs(window: WindowString): number {
   }
 }
 
-function pruneLocalWindowStore(now: number) {
-  for (const [key, value] of localWindowStore) {
-    if (value.reset <= now) {
-      localWindowStore.delete(key);
+function getLocalRateLimit(identifier: string, limit: number, windowMs: number): RateLimitResult {
+  const now = Date.now();
+  const hits = (localWindowStore.get(identifier) ?? []).filter((time) => time > now - windowMs);
+  const success = hits.length < limit;
+  if (success) hits.push(now);
+
+  // Keep recently used buckets and cap memory even with many distinct clients.
+  localWindowStore.delete(identifier);
+  localWindowStore.set(identifier, hits);
+  if (localWindowStore.size > MAX_LOCAL_BUCKETS) {
+    const oldest = localWindowStore.keys().next().value;
+    if (oldest !== undefined) localWindowStore.delete(oldest);
+  }
+  return { success, limit, remaining: limit - hits.length, reset: hits[0] + windowMs };
+}
+
+async function checkLimit(identifier: string, policy: RateLimitPolicy): Promise<RateLimitResult> {
+  const windowMs = getWindowMs(policy.window);
+  if (redis) {
+    try {
+      return await slidingWindow(redis, identifier, policy.limit, windowMs);
+    } catch {
+      console.error("[rate-limit] Shared limiter unavailable, using a local window");
     }
   }
-
-  if (localWindowStore.size <= MAX_LOCAL_BUCKETS) {
-    return;
-  }
-
-  const entriesByReset = [...localWindowStore.entries()].sort((a, b) => a[1].reset - b[1].reset);
-  const overflow = localWindowStore.size - MAX_LOCAL_BUCKETS;
-
-  for (const [key] of entriesByReset.slice(0, overflow)) {
-    localWindowStore.delete(key);
-  }
-}
-
-function getLocalRateLimit(identifier: string, policy: RateLimitPolicy): RateLimitResult {
-  const now = Date.now();
-  const windowMs = getWindowMs(policy.window);
-  pruneLocalWindowStore(now);
-  const current = localWindowStore.get(identifier);
-
-  if (!current || current.reset <= now) {
-    const reset = now + windowMs;
-    localWindowStore.set(identifier, { count: 1, reset });
-    pruneLocalWindowStore(now);
-
-    return {
-      success: true,
-      limit: policy.limit,
-      remaining: policy.limit - 1,
-      reset,
-    };
-  }
-
-  current.count += 1;
-  localWindowStore.set(identifier, current);
-  pruneLocalWindowStore(now);
-
-  return {
-    success: current.count <= policy.limit,
-    limit: policy.limit,
-    remaining: Math.max(policy.limit - current.count, 0),
-    reset: current.reset,
-  };
-}
-
-async function getUpstashRateLimit(
-  identifier: string,
-  bucket: string,
-  policy: RateLimitPolicy
-): Promise<RateLimitResult | null> {
-  const cacheKey = `${bucket}:${policy.limit}:${policy.window}`;
-  let limiter = ratelimiters.get(cacheKey);
-
-  if (!limiter && upstashRedis) {
-    limiter = new Ratelimit({
-      redis: upstashRedis,
-      limiter: Ratelimit.fixedWindow(policy.limit, policy.window),
-      prefix: `trustlend:ratelimit:${bucket}`,
-      analytics: false,
-    });
-    ratelimiters.set(cacheKey, limiter);
-  }
-
-  if (!limiter) {
-    return null;
-  }
-
-  try {
-    const result = await limiter.limit(identifier);
-    await result.pending;
-
-    return {
-      success: result.success,
-      limit: result.limit,
-      remaining: result.remaining,
-      reset: result.reset,
-    };
-  } catch (error) {
-    console.error("Upstash rate limit check failed:", error);
-    return null;
-  }
-}
-
-const COUNT_WINDOW = `
-  local count = redis.call('INCR', KEYS[1])
-  if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
-  return count
-`;
-
-async function getValkeyRateLimit(identifier: string, policy: RateLimitPolicy): Promise<RateLimitResult> {
-  const now = Date.now();
-  const windowMs = getWindowMs(policy.window);
-  const window = Math.floor(now / windowMs);
-  const reset = (window + 1) * windowMs;
-  const key = `trustlend:ratelimit:${identifier}:${windowMs}:${window}`;
-  try {
-    const count = await commandValkey("EVAL", COUNT_WINDOW, "1", key, String(reset - now));
-    if (typeof count !== "number") throw new Error("Valkey returned an invalid count");
-    return {
-      success: count <= policy.limit,
-      limit: policy.limit,
-      remaining: Math.max(policy.limit - count, 0),
-      reset,
-    };
-  } catch (error) {
-    console.error("Valkey rate limit check failed:", error);
-    return getLocalRateLimit(identifier, policy);
-  }
+  return getLocalRateLimit(identifier, policy.limit, windowMs);
 }
 
 // ─── Admin / whitelist bypass ────────────────────────────────────────────────
@@ -277,9 +179,6 @@ export function getRequestIdentifier(request: NextRequest): string {
 /**
  * Count a request against one bucket and build the 429 response if it exceeds
  * the policy. Returns `null` when the request is allowed through.
- *
- * Fails open: if the shared (Upstash) store is unreachable the request is
- * allowed rather than blocking legitimate traffic on infrastructure trouble.
  */
 async function enforcePolicy(
   request: NextRequest,
@@ -306,13 +205,9 @@ async function countAgainstBucket(
   message: string
 ): Promise<NextResponse | null> {
   const identifier = `${bucket}:${subject}`;
-  const result = isValkeyConfigured()
-    ? await getValkeyRateLimit(identifier, policy)
-    : upstashRedis
-      ? await getUpstashRateLimit(identifier, bucket, policy)
-      : getLocalRateLimit(identifier, policy);
+  const result = await checkLimit(identifier, policy);
 
-  if (!result || result.success) {
+  if (result.success) {
     return null;
   }
 

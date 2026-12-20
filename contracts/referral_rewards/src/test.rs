@@ -389,18 +389,15 @@ fn test_non_admin_cannot_set_config() {
 }
 
 #[test]
-fn test_admin_can_withdraw_unspent() {
+fn test_linked_multisig_can_withdraw_unspent() {
     let ctx = setup();
     let c = client(&ctx);
     let treasury = Address::generate(&ctx.env);
 
-    c.setup_multisig(
-        &ctx.admin,
-        &soroban_sdk::vec![&ctx.env, ctx.admin.clone()],
-        &1,
-    );
+    let multisig = Address::generate(&ctx.env);
+    c.set_multisig_admin(&ctx.admin, &multisig);
 
-    c.withdraw_unspent(&ctx.admin, &treasury, &BASE_BONUS);
+    c.withdraw_unspent(&multisig, &treasury, &BASE_BONUS);
     assert_eq!(balance_of(&ctx, &treasury), BASE_BONUS);
 }
 
@@ -409,13 +406,10 @@ fn test_admin_can_withdraw_unspent() {
 fn test_withdraw_beyond_balance_panics() {
     let ctx = setup_with(default_config(), BASE_BONUS);
     let c = client(&ctx);
-    c.setup_multisig(
-        &ctx.admin,
-        &soroban_sdk::vec![&ctx.env, ctx.admin.clone()],
-        &1,
-    );
+    let multisig = Address::generate(&ctx.env);
+    c.set_multisig_admin(&ctx.admin, &multisig);
     let treasury = Address::generate(&ctx.env);
-    c.withdraw_unspent(&ctx.admin, &treasury, &(BASE_BONUS * 10));
+    c.withdraw_unspent(&multisig, &treasury, &(BASE_BONUS * 10));
 }
 
 #[test]
@@ -477,6 +471,15 @@ fn setup_with_multisig() -> (Ctx, Address, Address) {
 }
 
 #[test]
+#[should_panic(expected = "Unauthorised: caller is not admin")]
+fn pause_signer_cannot_set_reward_token() {
+    let (ctx, signer, _) = setup_with_multisig();
+    let client = client(&ctx);
+    let target = Address::generate(&ctx.env);
+    client.set_reward_token(&signer, &target);
+}
+
+#[test]
 #[should_panic(expected = "Multisig not configured")]
 fn test_withdraw_unspent_fails_when_multisig_not_configured() {
     let ctx = setup();
@@ -487,12 +490,14 @@ fn test_withdraw_unspent_fails_when_multisig_not_configured() {
 
 #[test]
 #[should_panic(expected = "Unauthorised: caller is not a multisig admin")]
-fn test_withdraw_unspent_fails_for_non_multisig_admin() {
-    let (ctx, _signer1, _signer2) = setup_with_multisig();
+fn test_withdraw_unspent_rejects_pause_signer() {
+    let (ctx, signer, _) = setup_with_multisig();
     let c = client(&ctx);
-    let stranger = Address::generate(&ctx.env);
+    let linked = Address::generate(&ctx.env);
+    c.set_multisig_admin(&ctx.admin, &linked);
     let treasury = Address::generate(&ctx.env);
-    c.withdraw_unspent(&stranger, &treasury, &BASE_BONUS);
+    c.setup_multisig(&ctx.admin, &soroban_sdk::vec![&ctx.env, ctx.admin.clone(), signer.clone()], &2);
+    c.withdraw_unspent(&signer, &treasury, &BASE_BONUS);
 }
 
 #[test]
@@ -588,6 +593,9 @@ fn test_setup_multisig_non_admin_rejected() {
 fn test_pause_and_unpause_threshold_workflow() {
     let (ctx, signer1, signer2) = setup_with_multisig();
     let c = client(&ctx);
+    let linked = Address::generate(&ctx.env);
+    c.set_multisig_admin(&ctx.admin, &linked);
+    c.setup_multisig(&ctx.admin, &soroban_sdk::vec![&ctx.env, signer1.clone(), signer2.clone()], &2);
 
     // First signer approves pause (threshold = 2)
     c.pause(&ctx.admin);
@@ -605,7 +613,7 @@ fn test_pause_and_unpause_threshold_workflow() {
         &soroban_sdk::Symbol::new(&ctx.env, "withdraw_unspent"),
         soroban_sdk::vec![
             &ctx.env,
-            ctx.admin.into_val(&ctx.env),
+            linked.into_val(&ctx.env),
             treasury.into_val(&ctx.env),
             BASE_BONUS.into_val(&ctx.env),
         ],
@@ -647,7 +655,7 @@ fn test_pause_and_unpause_threshold_workflow() {
         BASE_BONUS
     );
 
-    c.withdraw_unspent(&ctx.admin, &treasury, &BASE_BONUS);
+    c.withdraw_unspent(&linked, &treasury, &BASE_BONUS);
     assert_eq!(balance_of(&ctx, &treasury), BASE_BONUS);
 }
 

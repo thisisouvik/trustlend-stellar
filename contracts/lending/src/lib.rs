@@ -377,7 +377,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
-        Self::assert_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
     }
 
@@ -639,7 +639,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.storage()
             .instance()
             .set(&DataKey::WhitelistedAsset(asset), &true);
@@ -714,7 +714,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.storage()
             .instance()
             .set(&DataKey::Governance, &governance);
@@ -976,7 +976,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         if new_fee_bps > MAX_FLASH_LOAN_FEE_BPS {
             panic!("Fee exceeds MAX_FLASH_LOAN_FEE_BPS");
         }
@@ -1057,7 +1057,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.storage().instance().set(&DataKey::PriceOracle, &oracle);
         env.events()
             .publish((symbol_short!("oracle"), symbol_short!("set")), oracle);
@@ -1094,7 +1094,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
 
         if prices.is_empty() {
             panic!("At least one oracle price sample is required");
@@ -1126,7 +1126,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
 
         if price <= 0 {
             panic!("TWAP price must be positive");
@@ -1171,7 +1171,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
 
         // Validate — must be a whitelisted asset
         if !env
@@ -2589,16 +2589,17 @@ impl LendingContract {
         runtime::persistent(env).set(&count_key, &(count + 1));
     }
 
-    fn assert_admin(env: &Env, caller: &Address) {
-        // Check multisig admins first, then fall back to single admin
-        let multisig_admins: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&DataKey::MultisigAdmins)
-            .unwrap_or(Vec::new(env));
-        if !multisig_admins.is_empty() && multisig_admins.iter().any(|a| a == *caller) {
-            return;
+    fn assert_governance_admin(env: &Env, caller: &Address) {
+        if let Some(linked) = env.storage().instance().get::<_, Address>(&DataKey::MultiSigAdmin) {
+            if *caller != linked {
+                panic!("Unauthorised: caller is not a multisig admin");
+            }
+        } else {
+            Self::assert_admin(env, caller);
         }
+    }
+
+    fn assert_admin(env: &Env, caller: &Address) {
         let admin: Address = env
             .storage()
             .instance()

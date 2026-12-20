@@ -1781,43 +1781,12 @@ impl LendingContract {
 
         // Reduce remaining balance (clamped to 0)
         if amount >= loan.remaining_due {
-            loan.remaining_due = 0;
-            loan.status = LoanStatus::Repaid;
-
-            // Distribute loyalty rewards if repaid on time
-            let now = env.ledger().timestamp();
-            if now <= loan.due_at {
-                if let Some(loyalty) = env
-                    .storage()
-                    .instance()
-                    .get::<DataKey, Address>(&DataKey::LoyaltyContract)
-                {
-                    let tier: u32 = runtime::persistent(&env)
-                        .get(&DataKey::LoanReputationTier(loan_id))
-                        .unwrap_or(0);
-                    let duration_days = loan.duration_days;
-                    let loan_amount = loan.amount;
-                    let caller = env.current_contract_address();
-
-                    let client = LoyaltyClient::new(&env, &loyalty);
-                    let _reward = client.distribute_reward(
-                        &env,
-                        &caller,
-                        &loan.borrower,
-                        &loan_amount,
-                        &duration_days,
-                        &tier,
-                    );
-                }
-            }
+            Self::settle_loan(&env, &mut loan);
         } else {
             loan.remaining_due -= amount;
         }
 
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
-        if loan.status == LoanStatus::Repaid {
-            Self::remove_active_loan_id(&env, &loan.borrower, loan_id);
-        }
         env.events().publish(
             (symbol_short!("loan"), symbol_short!("payment")),
             (loan_id, amount, loan.remaining_due, loan.status.clone()),
@@ -2045,7 +2014,7 @@ impl LendingContract {
     /// Only applies to Floating-rate loans. Recalculates remaining interest.
     pub fn update_floating_rate(env: Env, caller: Address, loan_id: u32, new_rate_bps: u32) {
         runtime::extend_instance(&env);
-        Self::assert_not_reentrant(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
@@ -2059,29 +2028,24 @@ impl LendingContract {
 
         let now = env.ledger().timestamp();
 
-        // Compute remaining days
-        let remaining_secs = loan.due_at.saturating_sub(now);
-        let remaining_days = (remaining_secs / 86_400) as u32;
-
-        // Recalculate: amount already paid stays, recompute interest on remaining principal
-        let paid_so_far = loan.total_due - loan.remaining_due;
-        let remaining_principal = if loan.remaining_due > 0 {
-            // Approximate remaining principal from remaining_due and old rate
+        // The schedule uses simple interest on the original principal. Replace only
+        // its unelapsed portion, keeping prior charges and payments in the ledger.
+        let seconds = loan.due_at.saturating_sub(now);
+        let forward_interest = |rate: u32| {
             loan.amount
-        } else {
-            0
+                .checked_mul(i128::from(rate))
+                .and_then(|n| n.checked_mul(i128::from(seconds)))
+                .expect("Overflow computing forward interest")
+                / (10_000 * 365 * 86_400_i128)
         };
-
-        let new_interest =
-            Self::calculate_interest(remaining_principal, new_rate_bps, remaining_days);
-        let new_total_due = loan
-            .amount
-            .checked_add(new_interest)
-            .expect("Overflow recomputing total_due");
-        loan.total_due = new_total_due;
-        loan.remaining_due = new_total_due
-            .checked_sub(paid_so_far)
-            .expect("Underflow computing new remaining_due");
+        let delta = forward_interest(new_rate_bps) - forward_interest(loan.interest_rate_bps);
+        // A rate decrease can discharge the outstanding balance after a prepayment.
+        let adjustment = delta.max(-loan.remaining_due);
+        loan.total_due = loan.total_due.checked_add(adjustment).expect("Overflow updating total due");
+        loan.remaining_due = loan.remaining_due.checked_add(adjustment).expect("Overflow updating remaining due");
+        if loan.remaining_due == 0 {
+            Self::settle_loan(&env, &mut loan);
+        }
         loan.interest_rate_bps = new_rate_bps;
         loan.last_rate_update = now;
 
@@ -2552,6 +2516,39 @@ impl LendingContract {
             .checked_mul(days as i128)
             .expect("Overflow: (principal × rate_bps) × days");
         numerator / (10_000_i128 * 365)
+    }
+
+    fn settle_loan(env: &Env, loan: &mut LoanRecord) {
+        loan.remaining_due = 0;
+        loan.status = LoanStatus::Repaid;
+
+        // Distribute loyalty rewards if repaid on time
+        let now = env.ledger().timestamp();
+        if now <= loan.due_at {
+            if let Some(loyalty) = env
+                .storage()
+                .instance()
+                .get::<DataKey, Address>(&DataKey::LoyaltyContract)
+            {
+                let tier: u32 = runtime::persistent(&env)
+                    .get(&DataKey::LoanReputationTier(loan.id))
+                    .unwrap_or(0);
+                let duration_days = loan.duration_days;
+                let loan_amount = loan.amount;
+                let caller = env.current_contract_address();
+
+                let client = LoyaltyClient::new(env, &loyalty);
+                let _reward = client.distribute_reward(
+                    env,
+                    &caller,
+                    &loan.borrower,
+                    &loan_amount,
+                    &duration_days,
+                    &tier,
+                );
+            }
+        }
+        Self::remove_active_loan_id(env, &loan.borrower, loan.id);
     }
 
     fn store_borrower_loan_id(env: &Env, borrower: &Address, loan_id: u32) {

@@ -34,10 +34,12 @@ fn setup_with_multisig() -> (Env, Address, Address, Address, Address) {
     let contract_id = env.register(DefaultManagementContract, (&admin, &insurance_token));
     let client = DefaultManagementContractClient::new(&env, &contract_id);
 
+    let linked = Address::generate(&env);
+    client.set_multisig_admin(&admin, &linked);
     let admins = soroban_sdk::vec![&env, admin.clone(), signer1.clone()];
     client.setup_multisig(&admin, &admins, &2);
-    token::StellarAssetClient::new(&env, &insurance_token).mint(&admin, &100_000_000);
-    client.add_to_insurance(&admin, &10_000_000);
+    token::StellarAssetClient::new(&env, &insurance_token).mint(&linked, &100_000_000);
+    client.add_to_insurance(&linked, &10_000_000);
 
     (env, contract_id, admin, signer1, borrower)
 }
@@ -55,6 +57,15 @@ fn setup_with_linked_multisig() -> (Env, Address, Address, Address) {
 }
 
 // ─── Basic tests ─────────────────────────────────────────────────────────────
+
+#[test]
+#[should_panic(expected = "Unauthorised: caller is not admin")]
+fn pause_signer_cannot_set_multisig_admin() {
+    let (env, contract_id, _, signer, _) = setup_with_multisig();
+    let client = DefaultManagementContractClient::new(&env, &contract_id);
+    let target = Address::generate(&env);
+    client.set_multisig_admin(&signer, &target);
+}
 
 #[test]
 fn test_basic_initialization() {
@@ -101,8 +112,9 @@ fn test_insurance_payout() {
 #[test]
 #[should_panic(expected = "Insurance deposit must be positive")]
 fn test_insurance_deposit_rejects_zero_amount() {
-    let (env, contract_id, admin, _signer1, _borrower) = setup_with_multisig();
-    DefaultManagementContractClient::new(&env, &contract_id).add_to_insurance(&admin, &0);
+    let (env, contract_id, _admin, _signer1, _borrower) = setup_with_multisig();
+    let client = DefaultManagementContractClient::new(&env, &contract_id);
+    client.add_to_insurance(&client.get_multisig_admin(), &0);
 }
 
 #[test]
@@ -239,12 +251,13 @@ fn test_def_record_default_blocked_when_paused() {
 fn test_def_insurance_payout_blocked_when_paused() {
     let (env, contract_id, admin, signer1, _borrower) = setup_with_multisig();
     let client = DefaultManagementContractClient::new(&env, &contract_id);
+    let linked = client.get_multisig_admin();
 
     client.pause(&admin);
     client.pause(&signer1);
 
     let lender = Address::generate(&env);
-    client.trigger_insurance_payout(&admin, &1, &lender, &5_000_000);
+    client.trigger_insurance_payout(&linked, &1, &lender, &5_000_000);
 }
 
 #[test]
@@ -257,7 +270,7 @@ fn test_def_add_to_insurance_allowed_when_paused() {
     client.pause(&signer1);
 
     // Admin should still be able to add to insurance (emergency funding)
-    client.add_to_insurance(&admin, &2_000_000);
+    client.add_to_insurance(&client.get_multisig_admin(), &2_000_000);
     assert_eq!(client.get_insurance_balance(), 12_000_000);
 }
 

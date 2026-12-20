@@ -216,7 +216,7 @@ impl BorrowerReputationContract {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         caller.require_auth();
-        Self::assert_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
     }
 
@@ -569,7 +569,7 @@ impl BorrowerReputationContract {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.storage().instance().set(&DataKey::Oracle, &oracle);
         env.events()
             .publish((symbol_short!("oracle"), symbol_short!("set")), oracle);
@@ -981,15 +981,17 @@ impl BorrowerReputationContract {
         }
     }
 
-    fn assert_admin(env: &Env, caller: &Address) {
-        let multisig_admins: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&DataKey::MultisigAdmins)
-            .unwrap_or(Vec::new(env));
-        if !multisig_admins.is_empty() && multisig_admins.iter().any(|a| a == *caller) {
-            return;
+    fn assert_governance_admin(env: &Env, caller: &Address) {
+        if let Some(linked) = env.storage().instance().get::<_, Address>(&DataKey::MultiSigAdmin) {
+            if *caller != linked {
+                panic!("Unauthorised: caller is not a multisig admin");
+            }
+        } else {
+            Self::assert_admin(env, caller);
         }
+    }
+
+    fn assert_admin(env: &Env, caller: &Address) {
         let admin: Address = env
             .storage()
             .instance()

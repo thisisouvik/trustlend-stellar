@@ -38,6 +38,7 @@ import {
   parseEnvFile,
   upsertEnvVars,
 } from "../lib/deployment/env-file";
+import { accountExists, createRpcServer } from "../lib/stellar/rpc";
 
 // ─── Paths ────────────────────────────────────────────────────────────────────
 
@@ -332,30 +333,21 @@ async function ensureFunded(address: string, network: string): Promise<void> {
     return;
   }
 
-  const horizon =
-    process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org";
-
   try {
-    const res = await fetch(`${horizon}/accounts/${address}`);
-
-    if (res.ok) {
+    if (await accountExists(createRpcServer(network), address)) {
       log.ok("Admin account is funded");
-      return;
-    }
-
-    if (res.status !== 404) {
-      log.warn(`Horizon returned ${res.status} checking the admin account — continuing`);
       return;
     }
   } catch (error) {
     log.warn(
-      `Could not reach Horizon to check funding (${(error as Error).message}) — continuing`
+      `Could not check funding via Stellar RPC (${(error as Error).message}) — continuing`
     );
     return;
   }
 
   const friendbot =
-    process.env.NEXT_PUBLIC_STELLAR_FRIENDBOT_URL ?? "https://friendbot.stellar.org";
+    process.env.NEXT_PUBLIC_STELLAR_FRIENDBOT_URL ??
+    (network === "futurenet" ? "https://friendbot-futurenet.stellar.org" : "https://friendbot.stellar.org");
 
   log.info("Admin account not funded — requesting XLM from friendbot");
   const funded = await fetch(`${friendbot}?addr=${encodeURIComponent(address)}`);

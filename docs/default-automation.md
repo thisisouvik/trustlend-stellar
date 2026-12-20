@@ -1,6 +1,6 @@
 # Automated Default-Management & Insurance Payouts
 
-> Soroban contract actions use the application's centralized Stellar SDK RPC transport; automation does not depend on Horizon account lookups.
+> Default management uses Stellar RPC for ledger time, account lookups and contract actions.
 
 > Implements issue **#23 — [Backend] Automate the Default Management insurance payouts**
 
@@ -26,7 +26,7 @@ Vercel Cron (02:00 UTC)  ──Bearer CRON_SECRET──►  /api/cron/default-ma
                                                           │
                                                           ▼
                               runDefaultManagement()  (lib/scheduler)
-   1. read latest ledger close time (Horizon)            │
+   1. read latest ledger close time (Stellar RPC)        │
    2. query loans: status in (active,funded) AND due_at < now
    3. for each loan → daysOverdue = (ledgerTime - due_at) / 1 day
         ├─ daysOverdue ≤ GRACE_PERIOD_DAYS  → skip
@@ -60,11 +60,13 @@ Vercel Cron (02:00 UTC)  ──Bearer CRON_SECRET──►  /api/cron/default-ma
 
 ## 4. Ledger-time check (Task 2)
 
-Overdue is evaluated against the **latest ledger close time** (fetched from Horizon
-`/ledgers?order=desc&limit=1`), not the server wall-clock — matching how the
-contracts reason about time (`env.ledger().timestamp()`). Falls back to system time
-if Horizon is unreachable. `mark_defaulted` + `record_default` fire past the grace
-period; `trigger_insurance_payout` fires once a loan reaches the Reported phase
+The scheduler reads `closeTime` from Stellar RPC's `getLatestLedger()` in Unix
+seconds, matching the contracts' `env.ledger().timestamp()`. If the SDK cannot
+decode the ledger XDR, the scheduler reads the timestamp from the raw RPC
+response. It falls back to the system clock if RPC fails or the time is invalid.
+
+`mark_defaulted` and `record_default` fire past the grace period.
+`trigger_insurance_payout` fires once a loan reaches the Reported phase
 (`INSURANCE_PAYOUT_DAYS`, default 60 — mirrors the contract's `days_to_phase`).
 
 ## 5. Error handling & logging (Task 3)

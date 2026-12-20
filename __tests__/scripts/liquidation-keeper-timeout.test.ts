@@ -54,7 +54,7 @@ describe("liquidation-keeper timeout and abort", () => {
       if (args.method === "get_loan") return Promise.resolve(scValLoan(1));
       if (args.method === "get_reputation_score") return Promise.resolve(500);
       if (args.method === "calculate_liquidation_threshold") return Promise.resolve(8000);
-      if (args.method === "check_liquidation_eligibility") return Promise.resolve(true);
+      if (args.method === "liquidation_grace_status") return Promise.resolve("eligible");
       return Promise.resolve(null);
     });
 

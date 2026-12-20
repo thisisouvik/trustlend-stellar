@@ -9,7 +9,7 @@ import {
   getCachedPlatformAnalytics,
   setCachedPlatformAnalytics,
 } from "@/lib/analytics-cache";
-import { getDb } from "@/lib/db/client";
+import { getReadDb } from "@/lib/db/client";
 
 export const revalidate = 3600; // Match ANALYTICS_CACHE_TTL_SECONDS (1 hour)
 
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const db = getDb();
+  const db = getReadDb();
 
   if (!db) {
     return NextResponse.json(

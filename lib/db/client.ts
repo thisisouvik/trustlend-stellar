@@ -3,17 +3,9 @@
  *
  * Drizzle database access for hosted Neon and self-hosted PostgreSQL.
  *
- * - `getDb()` — HTTP driver. One round-trip per query, no connection to keep
- *   alive: the right choice for Vercel serverless / edge handlers and for the
- *   vast majority of reads and single-statement writes.
- * - `getPooledDb()` — WebSocket pool driver. Required for interactive
- *   transactions (`db.transaction(...)`), including referral attribution, and
- *   for long-running scripts (keepers, backfills) that issue many statements.
- *
- * Set DATABASE_DRIVER=postgres to use a shared TCP pool for both handles.
- * Both return `null` when DATABASE_URL is not configured so callers can degrade
- * gracefully (the app renders an empty dashboard instead of crashing at build
- * time, matching the previous behaviour when Supabase env was absent).
+ * PostgreSQL shares a TCP pool for queries and transactions. Neon uses HTTP
+ * for queries and a lazy WebSocket pool for transactions. All handles return
+ * null without DATABASE_URL so pages can render their empty states.
  *
  * SERVER-ONLY. Never import from a client component. (Not guarded with the
  * `server-only` package because keeper scripts and vitest import this too.)
@@ -25,6 +17,7 @@ import { drizzle as drizzleWs } from "drizzle-orm/neon-serverless";
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { Pool as PgPool } from "pg";
+import { databaseDriver, parseDatabaseUrl, poolOptions } from "./config";
 import * as schema from "./schema";
 
 interface QueryRows<Row> {
@@ -38,58 +31,53 @@ interface QueryResult extends PgQueryResultHKT {
 export type Db = PgDatabase<QueryResult, typeof schema>;
 export type PooledDb = Db;
 
-let queryDb: Db | null | undefined;
-let pooledDb: PooledDb | null | undefined;
-let tcpDb: Db | undefined;
-
-function databaseUrl(): string | null {
-  const url = process.env.DATABASE_URL;
-  return url && url.trim().length > 0 ? url : null;
-}
+let queryDb: Db | undefined;
+let pooledDb: PooledDb | undefined;
+let readDb: Db | undefined;
 
 /** True when the database is configured. */
 export function isDatabaseConfigured(): boolean {
-  return databaseUrl() !== null;
+  return Boolean(process.env.DATABASE_URL?.trim());
 }
 
-function postgresDb(url: string): Db {
-  if (!tcpDb) {
-    const pool = new PgPool({
-      connectionString: url,
-      max: 10,
-      connectionTimeoutMillis: 5_000,
-      idleTimeoutMillis: 30_000,
-    });
-    pool.on("error", (error) => console.error("[postgres] Idle connection error:", error.message));
-    tcpDb = drizzlePg(pool, { schema });
-  }
-  return tcpDb;
+function logPoolError(error: Error) {
+  console.error("[postgres] Idle connection error:", error.message);
 }
 
-/** Drizzle query handle. Cached per runtime. */
+function createQueryDb(url: URL): Db {
+  if (databaseDriver(url) === "neon") return drizzleHttp(neon(url.href), { schema });
+  const pool = new PgPool(poolOptions(url));
+  pool.on("error", logPoolError);
+  return drizzlePg(pool, { schema });
+}
+
+/** Primary queries, including writes and reads that need current data. */
 export function getDb(): Db | null {
-  if (queryDb !== undefined) return queryDb;
-  const url = databaseUrl();
-  if (!url) {
-    queryDb = null;
-    return null;
-  }
-  queryDb = process.env.DATABASE_DRIVER === "postgres"
-    ? postgresDb(url)
-    : drizzleHttp(neon(url), { schema });
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) return null;
+  queryDb ??= createQueryDb(parseDatabaseUrl(url));
   return queryDb;
 }
 
-/** Drizzle transaction handle — use for transactions and scripts. */
+/** Only for reads that tolerate replica lag. Never used for transactions. */
+export function getReadDb(): Db | null {
+  const primary = process.env.DATABASE_URL?.trim();
+  if (!primary) return null;
+  const replica = process.env.READ_DATABASE_URL?.trim();
+  if (!replica || replica === primary) return getDb();
+  readDb ??= createQueryDb(parseDatabaseUrl(replica));
+  return readDb;
+}
+
+/** Primary transaction handle for interactive transactions and scripts. */
 export function getPooledDb(): PooledDb | null {
-  if (pooledDb !== undefined) return pooledDb;
-  const url = databaseUrl();
-  if (!url) {
-    pooledDb = null;
-    return null;
-  }
-  if (process.env.DATABASE_DRIVER === "postgres") {
-    pooledDb = postgresDb(url);
+  const primary = process.env.DATABASE_URL?.trim();
+  if (!primary) return null;
+  if (pooledDb) return pooledDb;
+  const url = parseDatabaseUrl(primary);
+  if (databaseDriver(url) === "pg") {
+    queryDb ??= createQueryDb(url);
+    pooledDb = queryDb;
     return pooledDb;
   }
   // Node < 22 has no global WebSocket; the `ws` package is pulled in by
@@ -98,7 +86,9 @@ export function getPooledDb(): PooledDb | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     neonConfig.webSocketConstructor = require("ws");
   }
-  pooledDb = drizzleWs(new Pool({ connectionString: url }), { schema });
+  const pool = new Pool(poolOptions(url));
+  pool.on("error", logPoolError);
+  pooledDb = drizzleWs(pool, { schema });
   return pooledDb;
 }
 

@@ -51,6 +51,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./infra/oss/init-postgres.sh:/docker-entrypoint-initdb.d/10-trustlend.sh:ro
@@ -159,8 +160,13 @@ services:
     init: true
     environment:
       <<: *public-environment
-      DATABASE_DRIVER: postgres
+      DATABASE_DRIVER: pg
       DATABASE_URL: "postgres://trustlend_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@pgbouncer:5432/trustlend"
+      READ_DATABASE_URL: ${READ_DATABASE_URL:-}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_IDLE_TIMEOUT_MS: ${DB_IDLE_TIMEOUT_MS:-30000}
+      DB_CONNECT_TIMEOUT_MS: ${DB_CONNECT_TIMEOUT_MS:-5000}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-15000}
       VALKEY_HOST: valkey
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
       S3_ENDPOINT: http://minio:9000

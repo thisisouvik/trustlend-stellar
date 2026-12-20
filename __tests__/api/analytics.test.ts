@@ -7,12 +7,12 @@ import {
 
 import { createFakeDb } from "../helpers/fake-db";
 
-const mockGetDb = vi.fn();
+const mockGetReadDb = vi.fn();
 const mockGetCachedPlatformAnalytics = vi.fn();
 const mockSetCachedPlatformAnalytics = vi.fn();
 
 vi.mock("@/lib/db/client", () => ({
-  getDb: () => mockGetDb(),
+  getReadDb: () => mockGetReadDb(),
 }));
 
 vi.mock("@/lib/analytics-cache", () => ({
@@ -73,7 +73,7 @@ describe("GET /api/analytics", () => {
     } as unknown as NextRequest);
 
     expect(response.status).toBe(200);
-    expect(mockGetDb).not.toHaveBeenCalled();
+    expect(mockGetReadDb).not.toHaveBeenCalled();
     expect(mockSetCachedPlatformAnalytics).not.toHaveBeenCalled();
     expect(await response.json()).toEqual(cachedPayload);
     expect(response.headers.get("x-analytics-cache")).toBe("hit");
@@ -81,7 +81,7 @@ describe("GET /api/analytics", () => {
 
   it("returns aggregated platform metrics and stores them in cache", async () => {
     mockGetCachedPlatformAnalytics.mockResolvedValue(null);
-    mockGetDb.mockReturnValue(createDbStub());
+    mockGetReadDb.mockReturnValue(createDbStub());
 
     const response = await GET({
       nextUrl: new URL("http://localhost/api/analytics"),
@@ -90,6 +90,7 @@ describe("GET /api/analytics", () => {
 
     expect(response.status).toBe(200);
 
+    expect(mockGetReadDb).toHaveBeenCalledOnce();
     const payload = await response.json();
     expect(payload.success).toBe(true);
     expect(payload.metrics).toMatchObject({
@@ -106,7 +107,7 @@ describe("GET /api/analytics", () => {
 
   it("returns a service unavailable response when the client cannot be created", async () => {
     mockGetCachedPlatformAnalytics.mockResolvedValue(null);
-    mockGetDb.mockReturnValue(null);
+    mockGetReadDb.mockReturnValue(null);
 
     const response = await GET({
       nextUrl: new URL("http://localhost/api/analytics"),

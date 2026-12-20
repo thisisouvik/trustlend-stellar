@@ -10,8 +10,8 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { metaString } from "@/lib/db/metadata";
 import { getProfile } from "@/lib/db/queries";
-import { ledgerToRow, loanToRow, positionToRow } from "@/lib/db/rows";
-import { ledgerTransactions, loans as loansTable, poolPositions } from "@/lib/db/schema";
+import { positionToRow } from "@/lib/db/rows";
+import { ledgerTransactions, loanRepayments, loans as loansTable, poolPositions } from "@/lib/db/schema";
 import { formatCurrency } from "@/lib/utils/formatting";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import { LenderUtilizationChart } from "@/components/dashboard/LenderUtilizationChart";
@@ -24,7 +24,7 @@ export default async function LenderHomePage() {
   const metrics = await getLenderDashboardMetrics(user.id);
   const db = getDb();
 
-  const [positionRows, profile, p2pRows, [openLoanCountRow], allLoanRows, repayRows] = db
+  const [positionRows, profile, p2pInvestments, [openLoanCountRow]] = db
     ? await Promise.all([
         db
           .select()
@@ -34,35 +34,49 @@ export default async function LenderHomePage() {
           .limit(5),
         getProfile(db, user.id),
         db
-          .select()
+          .select({
+            id: ledgerTransactions.id,
+            ref_id: ledgerTransactions.refId,
+            amount: ledgerTransactions.amount,
+            metadata: ledgerTransactions.metadata,
+            status: loansTable.status,
+            repaidAmount: loansTable.repaidAmount,
+          })
           .from(ledgerTransactions)
+          .leftJoin(loansTable, eq(loansTable.id, ledgerTransactions.refId))
           .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "loan_fund")))
-          .orderBy(desc(ledgerTransactions.createdAt))
+          .orderBy(desc(ledgerTransactions.createdAt), desc(ledgerTransactions.id))
           .limit(20),
         db
           .select({ count: sql<number>`count(*)::int` })
           .from(loansTable)
           .where(inArray(loansTable.status, ["requested", "approved"])),
-        db.select().from(loansTable),
-        db
-          .select({ ref_id: ledgerTransactions.refId, metadata: ledgerTransactions.metadata })
-          .from(ledgerTransactions)
-          .where(eq(ledgerTransactions.refType, "loan_repay")),
       ])
-    : [[], null, [], [{ count: 0 }], [], []];
+    : [[], null, [], []];
 
   const positions = positionRows.map(positionToRow);
-  const p2pInvestments = p2pRows.map(ledgerToRow);
   const openLoanCount = openLoanCountRow?.count ?? 0;
   const isKycVerified = profile?.kyc_status === "verified";
 
-  const loanMap = Object.fromEntries(allLoanRows.map(loanToRow).map((l) => [l.id, l]));
-
-  const repayMap: Record<string, string> = {};
-  for (const r of repayRows) {
-    const hash = metaString(r.metadata, "txHash");
-    if (hash && r.ref_id) repayMap[r.ref_id] = hash;
-  }
+  // Repayment ledger references point to payments, while funding references point to loans.
+  const repaidIds = p2pInvestments.flatMap((tx) => tx.status === "repaid" && tx.ref_id ? [tx.ref_id] : []);
+  const repayments = db && repaidIds.length
+    ? await db
+        .selectDistinctOn([loanRepayments.loanId], {
+          loanId: loanRepayments.loanId,
+          txRef: loanRepayments.txRef,
+          metadata: ledgerTransactions.metadata,
+        })
+        .from(loanRepayments)
+        .leftJoin(ledgerTransactions, and(
+          eq(ledgerTransactions.refType, "loan_repay"),
+          eq(ledgerTransactions.refId, loanRepayments.id),
+        ))
+        .where(inArray(loanRepayments.loanId, repaidIds))
+        .orderBy(loanRepayments.loanId, desc(loanRepayments.paidAt), desc(loanRepayments.id), desc(ledgerTransactions.id))
+        .limit(repaidIds.length)
+    : [];
+  const repayMap = new Map(repayments.map((r) => [r.loanId, r.txRef || metaString(r.metadata, "txHash")]));
 
   const netEarnings = metrics.totalEarnings;
 
@@ -220,11 +234,8 @@ export default async function LenderHomePage() {
                     {p2pInvestments.map((tx) => {
                       const fundTxHash = metaString(tx.metadata, "txHash");
 
-                      // Find actual loan data
-                      const actualLoan = loanMap[String(tx.ref_id)];
-                      const rawStatus: string = actualLoan?.status ?? "processing";
-
-                      const repaid = Number(actualLoan?.repaid_amount ?? 0);
+                      const rawStatus = tx.status ?? "processing";
+                      const repaid = Number(tx.repaidAmount ?? 0);
                       const profit = Math.max(0, repaid - Number(tx.amount));
                       const isRepaid = rawStatus === "repaid";
                       const isDefaulted = rawStatus === "defaulted";
@@ -245,10 +256,7 @@ export default async function LenderHomePage() {
                             : "color-mix(in srgb, var(--accent) 12%, transparent)";
 
                       // Use repayment hash if it's repaid, otherwise fallback to funding hash
-                      const finalTxHash =
-                        isRepaid && repayMap[String(tx.ref_id)]
-                          ? repayMap[String(tx.ref_id)]
-                          : fundTxHash;
+                      const finalTxHash = repayMap.get(tx.ref_id ?? "") || fundTxHash;
 
                       return (
                         <tr key={String(tx.id)}>

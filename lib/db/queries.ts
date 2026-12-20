@@ -6,7 +6,8 @@
  * render an empty state when DATABASE_URL is not configured.
  */
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { HIGH_REPUTATION_THRESHOLD, type MarketplaceSortOption } from "@/lib/dashboard/marketplace";
 import type { Db } from "@/lib/db/client";
 import { buildKeysetPage, clampLimit, decodeKeysetCursor } from "@/lib/db/pagination";
 import {
@@ -79,21 +80,31 @@ export async function getRepaymentsForLoans(db: Db | null, loanIds: string[], li
   return rows.map(repaymentToRow);
 }
 
+/** One latest entry per visible reference, even when one loan has many contributions. */
 export async function getLedgerByRef(
   db: Db | null,
   refType: string,
   refIds: string[],
-  limit = 200,
 ): Promise<LedgerRow[]> {
   if (!db || refIds.length === 0) return [];
-  const boundedLimit = clampLimit(limit, 200, 500);
-  const rows = await db
-    .select()
+  const ids = [...new Set(refIds)];
+  const refs = sql`unnest(${sql.param(ids)}::uuid[]) as refs(ref_id)`;
+  // The literal predicate lets PostgreSQL use the partial funding index even on a generic plan.
+  const typeFilter = refType === "loan_fund"
+    ? sql`${ledgerTransactions.refType} = 'loan_fund'`
+    : eq(ledgerTransactions.refType, refType);
+  const latest = db.select()
     .from(ledgerTransactions)
-    .where(and(eq(ledgerTransactions.refType, refType), inArray(ledgerTransactions.refId, refIds)))
+    .where(and(typeFilter, eq(ledgerTransactions.refId, sql`refs.ref_id`)))
     .orderBy(desc(ledgerTransactions.createdAt), desc(ledgerTransactions.id))
-    .limit(boundedLimit);
-  return rows.map(ledgerToRow);
+    .limit(1)
+    .as("latest");
+
+  const rows = await db.select()
+    .from(refs)
+    .innerJoinLateral(latest, sql`true`)
+    .limit(ids.length);
+  return rows.map((row) => ledgerToRow(row.latest));
 }
 
 export async function getUserLedger(db: Db | null, userId: string, limit = 50): Promise<LedgerRow[]> {
@@ -142,6 +153,9 @@ export interface MarketplaceLoan {
 }
 
 export interface MarketplaceLoanPageOptions {
+  sort?: MarketplaceSortOption;
+  maxDurationDays?: number | null;
+  highReputationOnly?: boolean;
   limit?: number;
   cursor?: string;
 }
@@ -152,30 +166,37 @@ export interface MarketplaceLoanPage {
   nextCursor: string | null;
 }
 
-/**
- * Open loan requests for the lender marketplace: requested/approved loans that
- * are not yet fully funded, with the borrower's display name, wallet and trust
- * score. Bounded keyset pagination ordered oldest-first by (created_at, id) so
- * PostgreSQL can scan `idx_loans_open_created_id` directly.
- */
+/** Apply filters and ordering before the page boundary. Without a UI sort, keep oldest-first order. */
 export async function getMarketplaceLoansPage(
   db: Db | null,
   options: MarketplaceLoanPageOptions = {},
 ): Promise<MarketplaceLoanPage> {
   if (!db) return { loans: [], hasMore: false, nextCursor: null };
   const limit = clampLimit(options.limit, 20, 100);
-  const decodedCursor = options.cursor
-    ? decodeKeysetCursor(options.cursor, { kind: "timestamp", by: "created_at", dir: "asc" })
-    : null;
+  const by = !options.sort ? "created_at" : options.sort.startsWith("apr") ? "apr_bps" : "duration_days";
+  const column = { created_at: loans.createdAt, apr_bps: loans.aprBps, duration_days: loans.durationDays }[by];
+  const dir = options.sort?.endsWith("_desc") ? "desc" : "asc";
+  const order = dir === "asc" ? asc : desc;
+  const cursor = decodeKeysetCursor(options.cursor, {
+    kind: by === "created_at" ? "timestamp" : "integer",
+    by,
+    dir,
+  });
 
-  // Literal IN/comparison matches the partial index predicate on every plan.
+  // Keep the open-loan predicate literal so generic plans can use the partial indexes.
   const conditions = [
     sql`${loans.status} in ('requested', 'approved') and ${loans.fundedAmount} < ${loans.principalAmount}`,
   ];
-  if (decodedCursor) {
-    conditions.push(
-      sql`(${loans.createdAt}, ${loans.id}) > (${decodedCursor.v}::timestamptz, ${decodedCursor.id}::uuid)`,
-    );
+  if (options.maxDurationDays != null && options.maxDurationDays < 2147483647) {
+    conditions.push(lte(loans.durationDays, options.maxDurationDays));
+  }
+  if (options.highReputationOnly) {
+    conditions.push(gte(reputationSnapshots.scoreTotal, HIGH_REPUTATION_THRESHOLD));
+  }
+  if (cursor) {
+    const operator = dir === "asc" ? sql`>` : sql`<`;
+    const value = by === "created_at" ? sql`${cursor.v}::timestamptz` : sql`${cursor.v}::integer`;
+    conditions.push(sql`(${column}, ${loans.id}) ${operator} (${value}, ${cursor.id}::uuid)`);
   }
 
   const rows = await db
@@ -189,8 +210,9 @@ export async function getMarketplaceLoansPage(
       borrower_name: profiles.fullName,
       borrower_wallet: profiles.walletAddress,
       trust_score: reputationSnapshots.scoreTotal,
-      created_at: loans.createdAt,
-      cursor_at: sql<string>`to_char(${loans.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      cursor_at: by === "created_at"
+        ? sql<string>`to_char(${loans.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+        : sql<string>`${column}::text`,
       lender_count: sql<number>`(select count(*)::int from ${loanFundings} lf where lf.loan_id = ${loans.id})`,
       onchain_loan_id: sql<number | null>`(${loans.metadata}->>'onchain_loan_id')::int`,
     })
@@ -198,14 +220,14 @@ export async function getMarketplaceLoansPage(
     .leftJoin(profiles, eq(profiles.id, loans.borrowerId))
     .leftJoin(reputationSnapshots, eq(reputationSnapshots.userId, loans.borrowerId))
     .where(and(...conditions))
-    .orderBy(asc(loans.createdAt), asc(loans.id))
+    .orderBy(order(column), order(loans.id))
     .limit(limit + 1);
 
   const page = buildKeysetPage(rows, limit, (row) => ({
-    v: row.cursor_at || row.created_at.toISOString(),
+    v: row.cursor_at,
     id: row.id,
-    by: "created_at",
-    dir: "asc",
+    by,
+    dir,
   }));
 
   return {

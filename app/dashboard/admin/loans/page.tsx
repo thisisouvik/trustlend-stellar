@@ -13,9 +13,9 @@ import { loanToRow, repaymentToRow } from "@/lib/db/rows";
 import { ledgerTransactions, loanRepayments, loans as loansTable } from "@/lib/db/schema";
 import { buildStellarTxVerificationUrl, extractPossibleTxHash, isLikelyTxHash } from "@/lib/stellar/explorer";
 import { formatCurrency } from "@/lib/utils/formatting";
+import { PageLinks } from "../PageLinks";
 
 const PAGE_SIZE = 40;
-const MAX_LEDGER_REPAY_ROWS_PER_REPAYMENT = 4;
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -25,14 +25,6 @@ function readSearchParam(
 ) {
   const value = params[key];
   return Array.isArray(value) ? value[0] : value;
-}
-
-function buildAdminLoansHref(params: { loansCursor?: string | null; repaymentsCursor?: string | null }) {
-  const search = new URLSearchParams();
-  if (params.loansCursor) search.set("loansCursor", params.loansCursor);
-  if (params.repaymentsCursor) search.set("repaymentsCursor", params.repaymentsCursor);
-  const query = search.toString();
-  return query ? `/dashboard/admin/loans?${query}` : "/dashboard/admin/loans";
 }
 
 export default async function AdminLoansPage({
@@ -53,6 +45,11 @@ export default async function AdminLoansPage({
     by: "paid_at",
     dir: "desc",
   });
+
+  const cursors = {
+    loansCursor: loansCursor ? rawLoansCursor : undefined,
+    repaymentsCursor: repaymentsCursor ? rawRepaymentsCursor : undefined,
+  };
 
   const { user } = await requireTradeVaultAdmin();
   const metrics = await getAdminDashboardMetrics();
@@ -106,18 +103,24 @@ export default async function AdminLoansPage({
 
   const loans = loansPage.items.map(loanToRow);
   const repayments = repaymentsPage.items.map(repaymentToRow);
-  const repaymentIds = repayments.map((payment) => String(payment.id));
+  const repaymentIds = repayments
+    .filter((payment) => !extractPossibleTxHash(payment.tx_ref))
+    .map((payment) => payment.id);
 
   // Fetch fallback tx hashes only for repayments on this page via idx_ledger_transactions_ref.
   const ledgerRepays = db && repaymentIds.length > 0
     ? await db
-        .select({ ref_id: ledgerTransactions.refId, metadata: ledgerTransactions.metadata })
+        .selectDistinctOn([ledgerTransactions.refId], {
+          ref_id: ledgerTransactions.refId,
+          metadata: ledgerTransactions.metadata,
+        })
         .from(ledgerTransactions)
         .where(and(
           eq(ledgerTransactions.refType, "loan_repay"),
           inArray(ledgerTransactions.refId, repaymentIds),
         ))
-        .limit(repaymentIds.length * MAX_LEDGER_REPAY_ROWS_PER_REPAYMENT)
+        .orderBy(ledgerTransactions.refId, desc(ledgerTransactions.createdAt), desc(ledgerTransactions.id))
+        .limit(repaymentIds.length)
     : [];
 
   const oldHashesMap: Record<string, string> = {};
@@ -150,8 +153,8 @@ export default async function AdminLoansPage({
           available={0}
           inLoansOrPools={sanctionedAmount}
           pending={paidAmount}
-          inLoansLabel="Sanctioned"
-          pendingLabel="Repaid"
+          inLoansLabel="Sanctioned on page"
+          pendingLabel="Repaid on page"
           compact
         />
       )}
@@ -196,31 +199,14 @@ export default async function AdminLoansPage({
                 </tbody>
               </table>
             </div>
-            {(loansCursor || loansPage.hasMore) && (
-              <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
-                {loansCursor && (
-                  <a
-                    href={buildAdminLoansHref({ repaymentsCursor: rawRepaymentsCursor })}
-                    className="workspace-button workspace-button--secondary"
-                    style={{ textDecoration: "none" }}
-                  >
-                    Newest loans
-                  </a>
-                )}
-                {loansPage.hasMore && loansPage.nextCursor && (
-                  <a
-                    href={buildAdminLoansHref({
-                      loansCursor: loansPage.nextCursor,
-                      repaymentsCursor: rawRepaymentsCursor,
-                    })}
-                    className="workspace-button workspace-button--secondary"
-                    style={{ textDecoration: "none" }}
-                  >
-                    Older loans
-                  </a>
-                )}
-              </div>
-            )}
+            <PageLinks
+              path="/dashboard/admin/loans"
+              cursors={cursors}
+              name="loansCursor"
+              next={loansPage.nextCursor}
+              firstLabel="Newest loans"
+              nextLabel="Older loans"
+            />
 
             <section className="workspace-card workspace-card--full">
               <h2 className="workspace-card-title">Repayment verification links</h2>
@@ -242,10 +228,7 @@ export default async function AdminLoansPage({
                       </tr>
                     ) : (
                       repayments.map((payment) => {
-                        let txHash = extractPossibleTxHash(payment.tx_ref) ?? "";
-                        if (!txHash || txHash.trim().length < 5) {
-                           txHash = oldHashesMap[String(payment.id)] ?? "";
-                        }
+                        const txHash = extractPossibleTxHash(payment.tx_ref) ?? oldHashesMap[payment.id] ?? "";
                         return (
                           <tr key={String(payment.id)}>
                             <td>{String(payment.loan_id).slice(0, 8)}</td>
@@ -306,31 +289,14 @@ export default async function AdminLoansPage({
                   </tbody>
                 </table>
               </div>
-              {(repaymentsCursor || repaymentsPage.hasMore) && (
-                <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.75rem" }}>
-                  {repaymentsCursor && (
-                    <a
-                      href={buildAdminLoansHref({ loansCursor: rawLoansCursor })}
-                      className="workspace-button workspace-button--secondary"
-                      style={{ textDecoration: "none" }}
-                    >
-                      Newest repayments
-                    </a>
-                  )}
-                  {repaymentsPage.hasMore && repaymentsPage.nextCursor && (
-                    <a
-                      href={buildAdminLoansHref({
-                        loansCursor: rawLoansCursor,
-                        repaymentsCursor: repaymentsPage.nextCursor,
-                      })}
-                      className="workspace-button workspace-button--secondary"
-                      style={{ textDecoration: "none" }}
-                    >
-                      Older repayments
-                    </a>
-                  )}
-                </div>
-              )}
+              <PageLinks
+                path="/dashboard/admin/loans"
+                cursors={cursors}
+                name="repaymentsCursor"
+                next={repaymentsPage.nextCursor}
+                firstLabel="Newest repayments"
+                nextLabel="Older repayments"
+              />
             </section>
           </>
         )}

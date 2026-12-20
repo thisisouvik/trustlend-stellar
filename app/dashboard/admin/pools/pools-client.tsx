@@ -35,6 +35,8 @@ interface Loan {
 interface AdminPoolsClientProps {
   pools: Pool[];
   pendingLoans: Loan[];
+  poolLinks: React.ReactNode;
+  pendingLinks: React.ReactNode;
 }
 
 // ── Create Pool Form ────────────────────────────────────────────────────────────
@@ -251,11 +253,12 @@ function PoolRow({ pool, onChanged }: { pool: Pool; onChanged: () => void }) {
 
 // ── Pending Loan Row ────────────────────────────────────────────────────────────
 function LoanRow({ loan, pools, onApproved }: { loan: Loan; pools: Pool[]; onApproved: () => void }) {
-  const [selectedPool, setSelectedPool] = useState(pools[0]?.id ?? "");
+  const [selection, setSelectedPool] = useState("");
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState("");
 
   const activePools = pools.filter((p) => p.status === "active");
+  const selectedPool = activePools.find((pool) => pool.id === selection)?.id ?? activePools[0]?.id ?? "";
 
   const handleApprove = () => {
     if (!selectedPool) return;
@@ -354,8 +357,8 @@ function AutoMatchBar({ pendingCount, onDone }: { pendingCount: number; onDone: 
           🤖 Auto-Loan Matching
         </p>
         <p style={{ fontSize: "0.8rem", opacity: 0.7, margin: "0.2rem 0 0" }}>
-          {pendingCount} pending loan{pendingCount !== 1 ? "s" : ""} waiting.
-          Click to automatically assign them to pools with enough liquidity.
+          {pendingCount} pending loan{pendingCount !== 1 ? "s" : ""} on this page.
+          Auto-match checks pending loans across all pages.
         </p>
       </div>
       {result && (
@@ -377,7 +380,7 @@ function AutoMatchBar({ pendingCount, onDone }: { pendingCount: number; onDone: 
 }
 
 // ── Main Client Component ───────────────────────────────────────────────────────
-export default function AdminPoolsClient({ pools, pendingLoans }: AdminPoolsClientProps) {
+export default function AdminPoolsClient({ pools, pendingLoans, poolLinks, pendingLinks }: AdminPoolsClientProps) {
   const router = useRouter();
   const refresh = () => router.refresh();
 
@@ -415,6 +418,7 @@ export default function AdminPoolsClient({ pools, pendingLoans }: AdminPoolsClie
             </table>
           </div>
         )}
+        {poolLinks}
       </article>
 
       {/* Pending Loan Approvals */}
@@ -438,7 +442,7 @@ export default function AdminPoolsClient({ pools, pendingLoans }: AdminPoolsClie
           )}
         </h2>
         <p className="workspace-card-copy" style={{ marginBottom: "1rem" }}>
-          Select a pool and approve individual loans, or use Auto-Match above.
+          Choose an active pool from the current pool page, or use Auto-Match above.
         </p>
 
         {pendingLoans.length === 0 ? (
@@ -471,6 +475,7 @@ export default function AdminPoolsClient({ pools, pendingLoans }: AdminPoolsClie
             </table>
           </div>
         )}
+        {pendingLinks}
       </article>
     </div>
   );

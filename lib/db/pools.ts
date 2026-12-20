@@ -168,6 +168,8 @@ export interface PendingLoanSummary {
 export interface AdminDashboardPoolsOptions {
   poolLimit?: number;
   loanLimit?: number;
+  poolsCursor?: string;
+  pendingCursor?: string;
 }
 
 /** Pools + pending loans (with borrower name) for the admin pool dashboard. */
@@ -177,16 +179,17 @@ export async function fetchAdminDashboardPools(
 ): Promise<{
   pools: Pool[];
   pendingLoans: PendingLoanSummary[];
+  nextPoolsCursor: string | null;
+  nextPendingCursor: string | null;
 }> {
-  const poolLimit = clampLimit(options.poolLimit, 100, 200);
-  const loanLimit = clampLimit(options.loanLimit, 100, 200);
+  const poolLimit = clampLimit(options.poolLimit, 100, 100);
+  const loanLimit = clampLimit(options.loanLimit, 100, 100);
+  const pendingCursor = decodeKeysetCursor(options.pendingCursor, {
+    kind: "timestamp", by: "requested_at", dir: "asc",
+  });
 
-  const [poolRows, loanRows] = await Promise.all([
-    db
-      .select(POOL_COLUMNS)
-      .from(lendingPools)
-      .orderBy(desc(lendingPools.createdAt), desc(lendingPools.id))
-      .limit(poolLimit),
+  const [poolPage, loanRows] = await Promise.all([
+    fetchPools(db, { cursor: options.poolsCursor, limit: poolLimit }),
     db
       .select({
         id: loans.id,
@@ -195,19 +198,30 @@ export async function fetchAdminDashboardPools(
         apr_bps: loans.aprBps,
         duration_days: loans.durationDays,
         requested_at: loans.requestedAt,
+        cursor_at: sql<string>`to_char(${loans.requestedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         borrower_id: loans.borrowerId,
         borrower_name: profiles.fullName,
       })
       .from(loans)
       .leftJoin(profiles, eq(profiles.id, loans.borrowerId))
-      .where(eq(loans.status, "requested"))
+      .where(and(
+        eq(loans.status, "requested"),
+        pendingCursor
+          ? sql`(${loans.requestedAt}, ${loans.id}) > (${pendingCursor.v}::timestamptz, ${pendingCursor.id}::uuid)`
+          : undefined,
+      ))
       .orderBy(asc(loans.requestedAt), asc(loans.id))
-      .limit(loanLimit),
+      .limit(loanLimit + 1),
   ]);
 
+  const pendingPage = buildKeysetPage(loanRows, loanLimit, (row) => ({
+    v: row.cursor_at, id: row.id, by: "requested_at", dir: "asc",
+  }));
   return {
-    pools: poolRows.map(mapRawPoolToPool),
-    pendingLoans: loanRows.map((loan) => ({
+    pools: poolPage.pools,
+    nextPoolsCursor: poolPage.nextCursor,
+    nextPendingCursor: pendingPage.nextCursor,
+    pendingLoans: pendingPage.items.map((loan) => ({
       id: loan.id,
       status: loan.status,
       principal_amount: Number(loan.principal_amount ?? 0),

@@ -1,3 +1,6 @@
+import { sql, type SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pg-proxy";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import type { Db } from "@/lib/db/client";
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/lib/db/pagination";
@@ -9,37 +12,36 @@ const BORROWER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 interface RecordedQuery {
   limit?: number;
-  where?: unknown;
-  orderBy?: unknown[];
+  where?: SQL;
+  orderBy?: SQL[];
 }
 
 function createRecordingDb(rows: unknown[]) {
   const queries: RecordedQuery[] = [];
-  const db = {
-    select: () => {
-      const record: RecordedQuery = {};
-      queries.push(record);
-      const chain: Record<string, unknown> = {
-        from: () => chain,
-        leftJoin: () => chain,
-        where: (clause: unknown) => {
-          record.where = clause;
-          return chain;
-        },
-        orderBy: (...args: unknown[]) => {
-          record.orderBy = args;
-          return chain;
-        },
-        limit: (value: number) => {
-          record.limit = value;
-          return chain;
-        },
-        then: (resolve: (value: unknown[]) => unknown, reject?: (err: unknown) => unknown) =>
-          Promise.resolve(rows).then(resolve, reject),
-      };
-      return chain;
-    },
-  };
+  function select() {
+    const record: RecordedQuery = {};
+    queries.push(record);
+    const chain: Record<string, unknown> = {
+      from: () => chain,
+      leftJoin: () => chain,
+      where: (clause: SQL) => {
+        record.where = clause;
+        return chain;
+      },
+      orderBy: (...args: SQL[]) => {
+        record.orderBy = args;
+        return chain;
+      },
+      limit: (value: number) => {
+        record.limit = value;
+        return chain;
+      },
+      then: (resolve: (value: unknown[]) => unknown, reject?: (err: unknown) => unknown) =>
+        Promise.resolve(rows).then(resolve, reject),
+    };
+    return chain;
+  }
+  const db = { select };
   return { db: db as unknown as Db, queries };
 }
 
@@ -62,15 +64,20 @@ function makeMarketplaceRow(id: string, createdAt: string) {
 }
 
 describe("queries bounding and keyset pagination", () => {
-  it("bounds getLedgerByRef with a default and clamped max limit", async () => {
-    const { db, queries } = createRecordingDb([]);
+  it("returns one latest ledger row per visible reference regardless of contribution count", async () => {
+    const queries: { query: string; params: unknown[] }[] = [];
+    const db = drizzle(async (query, params) => {
+      queries.push({ query, params });
+      return { rows: [] };
+    }) as unknown as Db;
+    await getLedgerByRef(db, "loan_fund", []);
+    await getLedgerByRef(db, "loan_fund", [LOAN_1, LOAN_1, LOAN_2]);
 
-    await getLedgerByRef(db, "loan_fund", [LOAN_1]);
-    await getLedgerByRef(db, "loan_fund", [LOAN_1], 9999);
-
-    expect(queries[0].limit).toBe(200);
-    expect(queries[0].orderBy).toHaveLength(2);
-    expect(queries[1].limit).toBe(500);
+    expect(queries).toHaveLength(1);
+    expect(queries[0].query).toContain("inner join lateral");
+    expect(queries[0].query).toContain('"ref_id" = refs.ref_id');
+    expect(queries[0].query).toContain('order by "ledger_transactions"."created_at" desc, "ledger_transactions"."id" desc');
+    expect(queries[0].params).toEqual([[LOAN_1, LOAN_2], 1, 2]);
   });
 
   it("paginates getMarketplaceLoansPage with limit + 1 and (created_at, id) cursor", async () => {
@@ -105,6 +112,34 @@ describe("queries bounding and keyset pagination", () => {
       by: "created_at",
       dir: "asc",
     });
+  });
+
+  it.each([
+    ["apr_desc", "apr_bps", "desc", "<", "1200"],
+    ["apr_asc", "apr_bps", "asc", ">", "1200"],
+    ["term_desc", "duration_days", "desc", "<", "30"],
+    ["term_asc", "duration_days", "asc", ">", "30"],
+  ] as const)("applies filters and the %s cursor in the database", async (sort, by, dir, op, value) => {
+    const rows = [LOAN_1, LOAN_2].map((id) => ({
+      ...makeMarketplaceRow(id, "2026-12-20T00:00:01.000111Z"),
+      cursor_at: value,
+    }));
+    const { db, queries } = createRecordingDb(rows);
+    const filters = { sort, maxDurationDays: 90, highReputationOnly: true, limit: 1 };
+    const page = await getMarketplaceLoansPage(db, filters);
+    expect(decodeKeysetCursor(page.nextCursor, { kind: "integer", by, dir }))
+      .toEqual({ v: value, id: LOAN_1, by, dir });
+
+    await getMarketplaceLoansPage(db, { ...filters, cursor: page.nextCursor! });
+    const dialect = new PgDialect();
+    const where = dialect.sqlToQuery(queries[1].where!);
+    expect(where.sql).toContain('"loans"."duration_days" <=');
+    expect(where.sql).toContain('"reputation_snapshots"."score_total" >=');
+    expect(where.sql).toContain(`("loans"."${by}", "loans"."id") ${op}`);
+    expect(where.params).toEqual([90, 500, value, LOAN_1]);
+    const order = dialect.sqlToQuery(sql.join(queries[1].orderBy!, sql`, `));
+    expect(order.sql).toBe(`"loans"."${by}" ${dir}, "loans"."id" ${dir}`);
+    expect(queries[1].limit).toBe(2);
   });
 
   it("accepts a cursor in getMarketplaceLoansPage and keeps getMarketplaceLoans bounded", async () => {

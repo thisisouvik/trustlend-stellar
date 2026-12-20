@@ -95,6 +95,11 @@ describe("keyset pagination helpers", () => {
     ).toBeNull();
   });
 
+  it.each(["30.5", "2147483648", "-2147483649", "1e4"])("rejects invalid PostgreSQL integer %s", (v) => {
+    const encoded = encodeKeysetCursor({ v, id: UUID_1 });
+    expect(decodeKeysetCursor(encoded, { kind: "integer" })).toBeNull();
+  });
+
   it("clamps limits cleanly into [1, maxLimit]", () => {
     expect(clampLimit(undefined, 20, 100)).toBe(20);
     expect(clampLimit(0, 20, 100)).toBe(20);

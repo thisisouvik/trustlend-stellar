@@ -15,7 +15,7 @@ https://trustlend.xyz/api
 
 ## 1. Retrieve Lending Pools
 
-Fetch the active liquidity pools on the platform, including current deposit interest rates (APR) and liquidity statuses.
+Fetch lending pools and their current deposit rates and liquidity. Omit `status` to include all pool statuses.
 
 ### Endpoint
 `GET /api/pools`
@@ -55,7 +55,7 @@ Accept: application/json
     }
   ],
   "pagination": {
-    "limit": 10,
+    "limit": 1,
     "hasMore": true,
     "nextCursor": "eyJ2IjoiMjAyNi0wNi0yNVQyMToyNzozNC4wMDAwMDBaIiwiaWQiOiJjMWY3N2QzMy1lNWQ0LTRhNTctODczZC1mYjQ5OWM3Zjk5OTkiLCJieSI6ImNyZWF0ZWRfYXQiLCJkaXIiOiJkZXNjIn0"
   }
@@ -63,7 +63,7 @@ Accept: application/json
 ```
 
 ### Pagination
-Pass `pagination.nextCursor` from the previous response as `cursor` with the same `orderBy` and `orderDirection` parameters. Non-zero `offset` values return `400 Bad Request`.
+Start without a cursor. Pass `pagination.nextCursor` as `cursor` on the next request and keep `status`, `orderBy`, and `orderDirection` unchanged. Stop when `hasMore` is false and `nextCursor` is null. The old `offset` and `estimatedTotal` response fields have been removed. Non-zero offsets, malformed cursors, and cursors from a different sort return `400 Bad Request`.
 
 ### Examples
 

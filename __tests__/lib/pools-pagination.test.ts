@@ -145,13 +145,36 @@ describe("fetchPools keyset pagination", () => {
     ).rejects.toThrow(InvalidCursorError);
   });
 
+  it("emits independent pool and pending loan cursors with precise timestamps", async () => {
+    const timestamp = "2026-12-20T01:00:00.123456Z";
+    const pools = [POOL_1, POOL_2].map((id) => makePoolRow(id, timestamp, "500.000000"));
+    const loans = [POOL_2, POOL_3].map((id) => ({
+      id, requested_at: new Date(timestamp), cursor_at: timestamp,
+    }));
+    const { db, queries } = createRecordingDb([pools, loans, [], []]);
+    const first = await fetchAdminDashboardPools(db, { poolLimit: 1, loanLimit: 1 });
+    expect(first.pools.map((r) => r.id)).toEqual([POOL_1]);
+    expect(first.pendingLoans.map((r) => r.id)).toEqual([POOL_2]);
+    expect(decodeKeysetCursor(first.nextPoolsCursor, { kind: "timestamp" }))
+      .toEqual({ v: timestamp, id: POOL_1, by: "created_at", dir: "desc" });
+    expect(decodeKeysetCursor(first.nextPendingCursor, { kind: "timestamp" }))
+      .toEqual({ v: timestamp, id: POOL_2, by: "requested_at", dir: "asc" });
+
+    const last = await fetchAdminDashboardPools(db, {
+      poolsCursor: first.nextPoolsCursor!, pendingCursor: first.nextPendingCursor!,
+    });
+    expect(queries[2].where).toBeDefined();
+    expect(last.nextPoolsCursor).toBeNull();
+    expect(last.nextPendingCursor).toBeNull();
+  });
+
   it("bounds fetchAdminDashboardPools queries with deterministic tie-breakers", async () => {
     const { db, queries } = createRecordingDb([[], []]);
     await fetchAdminDashboardPools(db);
     expect(queries).toHaveLength(2);
-    expect(queries[0].limit).toBe(100);
+    expect(queries[0].limit).toBe(101);
     expect(queries[0].orderBy).toHaveLength(2);
-    expect(queries[1].limit).toBe(100);
+    expect(queries[1].limit).toBe(101);
     expect(queries[1].orderBy).toHaveLength(2);
   });
 });

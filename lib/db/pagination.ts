@@ -2,7 +2,7 @@ import { isUuid } from "@/lib/http/request-validation";
 
 export const MAX_CURSOR_LENGTH = 256;
 
-export type CursorKind = "timestamp" | "numeric";
+export type CursorKind = "timestamp" | "numeric" | "integer";
 export type CursorDirection = "asc" | "desc";
 
 export interface KeysetCursor<V extends string = string> {
@@ -68,6 +68,9 @@ function isValidUtcTimestamp(value: string): boolean {
 
 function isValidCursorValue(value: unknown, kind: CursorKind): value is string {
   if (typeof value !== "string") return false;
+  if (kind === "integer") {
+    return /^-?\d+$/.test(value) && Number(value) >= -2147483648 && Number(value) <= 2147483647;
+  }
   if (kind === "numeric") {
     return DECIMAL_VALUE.test(value);
   }

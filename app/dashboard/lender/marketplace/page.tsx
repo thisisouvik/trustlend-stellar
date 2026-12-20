@@ -6,7 +6,6 @@ import {
   presentLenderMetrics,
 } from "@/lib/dashboard/metrics";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
-import { getFundingProgress } from "@/lib/loans/funding";
 import {
   buildStellarTxVerificationUrl,
   isLikelyTxHash,
@@ -21,7 +20,6 @@ import {
   DEFAULT_SORT,
   DURATION_FILTER_OPTIONS,
   HIGH_REPUTATION_THRESHOLD,
-  filterMarketplaceLoans,
   parseDurationFilter,
   parseSortOption,
 } from "@/lib/dashboard/marketplace";
@@ -81,37 +79,12 @@ export default async function LenderMarketplacePage({
           .orderBy(desc(ledgerTransactions.createdAt))
           .limit(20)
       : Promise.resolve([]),
-    getMarketplaceLoansPage(db, { cursor, limit: 20 }),
+    getMarketplaceLoansPage(db, { cursor, sort, maxDurationDays, highReputationOnly }),
   ]);
 
-  const openLoans = openLoansPage.loans;
-
   const fundedTxs = fundedTxRows.map(ledgerToRow);
-  const marketplaceLoans = openLoans
-    .map((loan) => ({
-      id: String(loan.id),
-      principal_amount: Number(loan.principal_amount ?? 0),
-      funded_amount: Number(loan.funded_amount ?? 0),
-      lender_count: Number(loan.lender_count ?? 0),
-      apr_bps: Number(loan.apr_bps ?? 0),
-      duration_days: Number(loan.duration_days ?? 30),
-      trust_score: Number(loan.trust_score ?? 250),
-      borrower_name: String(
-        loan.borrower_name ?? `Borrower ${String(loan.borrower_id).slice(0, 6)}`,
-      ),
-      borrower_wallet: String(loan.borrower_wallet ?? ""),
-      onchain_loan_id: loan.onchain_loan_id ?? null,
-    }))
-    // Drop anything already at 100% (the query filters these too; belt and braces).
-    .filter((loan) => !getFundingProgress(loan.principal_amount, loan.funded_amount).isFullyFunded);
-
-  const visibleMarketplaceLoans = filterMarketplaceLoans(marketplaceLoans, {
-    sort,
-    maxDurationDays,
-    highReputationOnly,
-    highReputationThreshold: HIGH_REPUTATION_THRESHOLD,
-  });
-
+  const marketplaceLoans = openLoansPage.loans;
+  const hasFilters = highReputationOnly || maxDurationDays !== null;
   const profile = await getProfile(db, user.id);
 
   return (
@@ -356,7 +329,7 @@ export default async function LenderMarketplacePage({
                 <h2 className="workspace-card-title" style={{ margin: 0 }}>
                   Open Requests
                 </h2>
-                {visibleMarketplaceLoans.length > 0 ? (
+                {marketplaceLoans.length > 0 ? (
                   <span
                     style={{
                       background: "color-mix(in srgb, var(--danger) 15%, transparent)",
@@ -367,7 +340,7 @@ export default async function LenderMarketplacePage({
                       fontWeight: 700,
                     }}
                   >
-                    {visibleMarketplaceLoans.length} open
+                    {marketplaceLoans.length} on this page
                   </span>
                 ) : (
                   <span
@@ -383,28 +356,16 @@ export default async function LenderMarketplacePage({
                     0 matches
                   </span>
                 )}
-                {(sort !== DEFAULT_SORT ||
-                  highReputationOnly ||
-                  maxDurationDays !== null) &&
-                marketplaceLoans.length > 0 ? (
-                  <span style={{ fontSize: "0.78rem", opacity: 0.65 }}>
-                    from {marketplaceLoans.length} total requests
-                  </span>
-                ) : null}
               </div>
 
               <LoanMarketplace
-                loans={visibleMarketplaceLoans}
+                loans={marketplaceLoans}
                 lenderWallet={walletAddress}
-                emptyStateTitle={
-                  marketplaceLoans.length === 0
-                    ? "All loans are funded!"
-                    : "No loans match these filters"
-                }
+                emptyStateTitle={hasFilters ? "No loans match these filters" : "No open loan requests"}
                 emptyStateDescription={
-                  marketplaceLoans.length === 0
-                    ? "No open loan requests right now. Check back soon."
-                    : "Try a different sort option, a longer duration, or turn off the high-reputation filter."
+                  hasFilters
+                    ? "Try a longer duration or turn off the high-reputation filter."
+                    : "Check back soon for new loan requests."
                 }
               />
               {(cursor || openLoansPage.hasMore) && (

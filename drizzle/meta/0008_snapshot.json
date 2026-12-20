@@ -1,5 +1,5 @@
 {
-  "id": "f3be17a4-594c-48e5-8545-06a9343267e2",
+  "id": "b7825b31-8083-4496-b1f3-6823673737a6",
   "prevId": "9ca564c0-6b59-4d19-96ac-be6b2534d20c",
   "version": "7",
   "dialect": "postgresql",
@@ -928,6 +928,34 @@
           "method": "btree",
           "with": {}
         },
+        "idx_ledger_funding_latest": {
+          "name": "idx_ledger_funding_latest",
+          "columns": [
+            {
+              "expression": "ref_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ledger_transactions\".\"ref_type\" = 'loan_fund'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_ledger_transactions_anchor_tx_id": {
           "name": "idx_ledger_transactions_anchor_tx_id",
           "columns": [
@@ -1840,8 +1868,8 @@
           "method": "btree",
           "with": {}
         },
-        "idx_loans_status_created_id": {
-          "name": "idx_loans_status_created_id",
+        "idx_loans_status_requested_id": {
+          "name": "idx_loans_status_requested_id",
           "columns": [
             {
               "expression": "status",
@@ -1850,7 +1878,7 @@
               "nulls": "last"
             },
             {
-              "expression": "created_at",
+              "expression": "requested_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1893,6 +1921,50 @@
           "columns": [
             {
               "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"loans\".\"status\" in ('requested', 'approved') and \"loans\".\"funded_amount\" < \"loans\".\"principal_amount\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_loans_open_apr_id": {
+          "name": "idx_loans_open_apr_id",
+          "columns": [
+            {
+              "expression": "apr_bps",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"loans\".\"status\" in ('requested', 'approved') and \"loans\".\"funded_amount\" < \"loans\".\"principal_amount\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_loans_open_duration_id": {
+          "name": "idx_loans_open_duration_id",
+          "columns": [
+            {
+              "expression": "duration_days",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

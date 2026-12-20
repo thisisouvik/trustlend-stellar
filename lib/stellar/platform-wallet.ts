@@ -9,17 +9,16 @@
  */
 
 import {
+  Account,
   Asset,
   BASE_FEE,
-  Horizon,
   Keypair,
   Memo,
   Operation,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
+import { createRpcServer, submitPayment } from "./rpc";
 
-const HORIZON_URL =
-  process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org";
 const NETWORK_PASSPHRASE =
   process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ?? "Test SDF Network ; September 2015";
 
@@ -56,17 +55,16 @@ export interface PayoutDeps {
   loadAccount(address: string): Promise<{ sequence: string }>;
 }
 
-async function horizonDeps(): Promise<PayoutDeps> {
-  const server = new Horizon.Server(HORIZON_URL, { allowHttp: HORIZON_URL.startsWith("http://") });
+function rpcDeps(): PayoutDeps {
+  const server = createRpcServer();
   return {
     loadAccount: async (address) => {
-      const account = await server.loadAccount(address);
+      const account = await server.getAccount(address);
       return { sequence: account.sequenceNumber() };
     },
-    submit: async (signedXdr) => {
+    submit: (signedXdr) => {
       const tx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
-      const res = await server.submitTransaction(tx);
-      return { hash: res.hash };
+      return submitPayment(server, tx);
     },
   };
 }
@@ -96,9 +94,8 @@ export async function payoutFromPlatformWallet(
     throw new PlatformWalletError("Payout amount must be a positive number");
   }
 
-  const io = deps ?? (await horizonDeps());
+  const io = deps ?? rpcDeps();
   const { sequence } = await io.loadAccount(signer.publicKey());
-  const { Account } = await import("@stellar/stellar-sdk");
 
   const tx = new TransactionBuilder(new Account(signer.publicKey(), sequence), {
     fee: String(Number(BASE_FEE) * 100),

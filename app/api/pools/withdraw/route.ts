@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db/client";
 import { ledgerTransactions, lendingPools, poolPositions, profiles } from "@/lib/db/schema";
 import { syncPoolOnchain } from "@/lib/pools/onchain";
 import { PlatformWalletError, payoutFromPlatformWallet } from "@/lib/stellar/platform-wallet";
+import { PaymentPendingError } from "@/lib/stellar/rpc";
 import { PAYMENT_MEMO } from "@/lib/stellar/verify-payment";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { isBoundedString } from "@/lib/http/request-validation";
@@ -18,7 +19,7 @@ import { isBoundedString } from "@/lib/http/request-validation";
  * Pays `amount` XLM from the platform wallet back to the lender's wallet
  * (server-signed with PLATFORM_WALLET_SECRET) after reserving the position and
  * pool liquidity, then mirrors the new totals to the PooledLendingContract.
- * Failed payouts release both reservations.
+ * Failed payouts release both reservations. Unconfirmed payouts stay reserved.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -181,6 +182,17 @@ export async function POST(request: NextRequest) {
         memo: PAYMENT_MEMO.withdraw(String(positionId)),
       });
     } catch (payoutError) {
+      if (payoutError instanceof PaymentPendingError) {
+        // RPC may still confirm this payment. Releasing the reservation would
+        // let the same funds be withdrawn again.
+        await db.update(ledgerTransactions).set({
+          metadata: { withdrawalIdempotencyKey: idempotencyKey, txHash: payoutError.hash, lenderAddress: destination },
+        }).where(eq(ledgerTransactions.id, reservation.id));
+        return NextResponse.json(
+          { message: "Withdrawal pending confirmation", txHash: payoutError.hash, status: "pending" },
+          { status: 202 },
+        );
+      }
       await db.update(poolPositions).set({
         principalAmount: sql`${poolPositions.principalAmount} + ${withdrawalAmount}`,
         withdrawnAmount: sql`${poolPositions.withdrawnAmount} - ${withdrawalAmount}`,

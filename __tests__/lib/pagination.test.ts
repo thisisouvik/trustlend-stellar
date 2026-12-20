@@ -79,6 +79,11 @@ describe("keyset pagination helpers", () => {
       }),
     ).toBeNull();
     expect(
+      decodeKeysetCursor(encodeKeysetCursor({ v: "2026-02-31T01:02:03.000000Z", id: UUID_1 }), {
+        kind: "timestamp",
+      }),
+    ).toBeNull();
+    expect(
       decodeKeysetCursor(encodeKeysetCursor({ v: "123.45; DROP TABLE loans", id: UUID_1 }), {
         kind: "numeric",
       }),

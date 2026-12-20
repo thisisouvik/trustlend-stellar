@@ -30,7 +30,7 @@ export class InvalidCursorError extends Error {
 }
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
-const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+const ISO_UTC_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?Z$/;
 const DECIMAL_VALUE = /^-?\d+(?:\.\d{1,12})?$/;
 
 export function clampLimit(value: number | undefined, defaultLimit: number, maxLimit: number): number {
@@ -44,12 +44,34 @@ export function encodeKeysetCursor(cursor: KeysetCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
+function isValidUtcTimestamp(value: string): boolean {
+  const match = ISO_UTC_TIMESTAMP.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (year < 1) return false;
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  date.setUTCFullYear(year);
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    date.getUTCHours() === hour &&
+    date.getUTCMinutes() === minute &&
+    date.getUTCSeconds() === second
+  );
+}
+
 function isValidCursorValue(value: unknown, kind: CursorKind): value is string {
   if (typeof value !== "string") return false;
   if (kind === "numeric") {
     return DECIMAL_VALUE.test(value);
   }
-  return ISO_UTC_TIMESTAMP.test(value) && !Number.isNaN(Date.parse(value));
+  return isValidUtcTimestamp(value);
 }
 
 export function decodeKeysetCursor(

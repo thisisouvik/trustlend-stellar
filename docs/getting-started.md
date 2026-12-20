@@ -114,7 +114,8 @@ cp .env.example .env.local
 Open `.env.local` and set the required values. At minimum configure:
 
 ```bash
-DATABASE_URL=postgres://...            # Neon pooled connection string
+DATABASE_URL=postgres://...            # PostgreSQL, PgBouncer or Neon
+DATABASE_DRIVER=auto
 SESSION_SECRET=<openssl rand -base64 48>
 SIWS_SERVER_SECRET=<stellar keys generate ...>
 NEXT_PUBLIC_STELLAR_NETWORK=testnet
@@ -124,15 +125,18 @@ NEXT_PUBLIC_SOROBAN_RPC_URL=https://soroban-testnet.stellar.org
 
 > Refer to `.env.example` for the full list of supported variables and their descriptions.
 
-### 3.3 Set Up the Database (Neon Postgres)
+### 3.3 Set Up the Database (PostgreSQL or Neon)
 
-TrustLend stores off-chain state in Postgres on [Neon](https://neon.tech) and
-talks to it through [Drizzle ORM](https://orm.drizzle.team). The schema lives in
-`lib/db/schema.ts`; SQL migrations are generated from it into `drizzle/`.
+TrustLend uses [Drizzle ORM](https://orm.drizzle.team) for PostgreSQL. The
+schema lives in `lib/db/schema.ts` and migrations live in `drizzle/`.
 
-1. Create a Neon project and copy the **pooled** connection string into
-   `DATABASE_URL` in `.env.local`.
-2. Apply the migrations:
+1. Set `DATABASE_URL` in `.env.local` to a PostgreSQL connection string.
+   With `DATABASE_DRIVER=auto` or no override, `*.neon.tech` hosts use Neon
+   Serverless and other hosts use `pg`. Set `DATABASE_DRIVER=neon` for a custom
+   Neon domain or `DATABASE_DRIVER=pg` to force TCP. The existing `postgres`
+   alias still works. See [pool and replica settings](self-hosting.md#database-connections)
+   for PgBouncer and optional read replicas.
+2. Export a direct database URL with migration privileges in your shell and run
 
    ```bash
    npm run db:migrate
@@ -437,7 +441,7 @@ rustup target add wasm32-unknown-unknown
 
 ### Dashboards are empty / sign-in fails
 
-- Verify `DATABASE_URL` in `.env.local` points at your Neon project and that
+- Verify `DATABASE_URL` in `.env.local` points at your PostgreSQL database and that
   `npm run db:migrate` has been run against it.
 - `SESSION_SECRET` must be at least 32 characters; `SIWS_SERVER_SECRET` must
   be a valid Stellar secret key.

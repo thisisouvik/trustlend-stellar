@@ -196,6 +196,15 @@ fn setup_with_multisig() -> (Env, Address, Address, Address, Address, Address, A
 }
 
 #[test]
+#[should_panic(expected = "Unauthorised: caller is not admin")]
+fn pause_signer_cannot_set_allowed_token() {
+    let (env, contract_id, _, _, _, signer, _) = setup_with_multisig();
+    let client = EscrowContractClient::new(&env, &contract_id);
+    let target = Address::generate(&env);
+    client.set_allowed_token(&signer, &target, &true);
+}
+
+#[test]
 fn test_escrow_setup_multisig() {
     let (env, contract_id, admin, _lender, _borrower, signer1, _token) = setup_with_multisig();
     let client = EscrowContractClient::new(&env, &contract_id);

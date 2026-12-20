@@ -3,9 +3,31 @@ import { NextRequest } from "next/server";
 import {
   GLOBAL_API_POLICY,
   enforceGlobalApiRateLimit,
+  enforceIdentityRateLimit,
   enforceRouteRateLimit,
   getRequestIdentifier,
 } from "@/lib/rate-limit";
+
+vi.mock("@/lib/services/redis", () => ({ redis: null }));
+
+it("expires requests individually without extending the window on rejection", async () => {
+  vi.useFakeTimers();
+  try {
+    const hit = () => enforceIdentityRateLimit("test", "sliding", { limit: 2, window: "1 m" });
+    const start = Date.now();
+    expect(await hit()).toBeNull();
+    vi.advanceTimersByTime(30_000);
+    expect(await hit()).toBeNull();
+    expect((await hit())?.headers.get("X-RateLimit-Reset")).toBe(String(start + 60_000));
+    vi.advanceTimersByTime(30_000);
+    expect(await hit()).toBeNull();
+    expect((await hit())?.headers.get("Retry-After")).toBe("30");
+    vi.advanceTimersByTime(30_000);
+    expect(await hit()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 

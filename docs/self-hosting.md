@@ -44,6 +44,11 @@ user `admin` and `GRAFANA_ADMIN_PASSWORD`, and Mailpit at
 `http://localhost:8025`. The database, pooler, cache, MinIO and Prometheus
 remain on the Compose network. Check the service status and logs after startup.
 
+The app uses the bundled Valkey service by default. Set `REDIS_URL` in `.env`
+to use an external Redis or Valkey endpoint across multiple app instances.
+See [shared storage](rate-limiting.md#shared-storage) for provider precedence,
+required commands and outage behavior.
+
 ```sh
 docker compose ps -a
 docker compose logs migrate minio-init app worker
@@ -52,6 +57,51 @@ curl --fail http://localhost:3000/healthz
 
 The `migrate` and `minio-init` jobs should exit successfully. In Grafana
 Explore, query `up{job="trustlend"}` and expect a value of 1 after the first scrape.
+
+## Database connections
+
+Compose uses `DATABASE_DRIVER=pg`. The app shares one TCP pool between
+`getDb()` and `getPooledDb()`. For a hosted Neon deployment, `DATABASE_DRIVER=neon`
+uses HTTP for ordinary queries and opens a WebSocket pool for transactions.
+Leave the driver unset or set it to `auto` to select Neon for `*.neon.tech`
+and TCP for other hosts. An explicit driver applies to both database URLs.
+
+Set `READ_DATABASE_URL` to a read-only replica for platform analytics and the
+open loan listings on the marketplace. These reads can lag behind writes.
+Profiles, funding history, writes and transactions stay on `DATABASE_URL`.
+With a blank or identical replica URL, `getReadDb()` reuses the primary.
+
+Each application process has its own pools. A separate TCP replica adds a
+second pool, so include both in your connection budget. The following
+settings apply to TCP and WebSocket pools. Use positive integers.
+
+| Setting | Default | Purpose |
+| --- | ---: | --- |
+| `DB_POOL_MAX` | 10 | Maximum clients per pool |
+| `DB_IDLE_TIMEOUT_MS` | 30000 | Time before retiring an idle client |
+| `DB_CONNECT_TIMEOUT_MS` | 5000 | Time allowed to acquire a connection |
+| `DB_STATEMENT_TIMEOUT_MS` | 15000 | Time allowed for a PostgreSQL statement |
+
+Direct connections send `statement_timeout` at startup. The app recognizes
+transaction poolers by ports 6432 and 6543 or hostnames containing a
+`pgbouncer` or `pooler` segment. Add `?pgbouncer=true` to a custom pooler URL
+or `&pgbouncer=true` after existing parameters. Use `pgbouncer=false` to
+override detection for a direct connection.
+
+[PgBouncer restricts startup parameters](https://www.pgbouncer.org/config.html#ignore_startup_parameters).
+For pooled connections the client waits one extra second for the server to
+cancel a slow statement. A client timeout alone does not cancel work on the
+server. Configure the server limit on the application role.
+
+Compose sets the role timeout when initializing a new database. For an existing
+volume, an external pooler, or a later timeout change, run the following as a
+database administrator on the direct connection. Substitute the app role,
+database name and desired value in milliseconds. Recycle the pooler's backend
+connections so new sessions pick up the change.
+
+```sql
+ALTER ROLE trustlend_app IN DATABASE trustlend SET statement_timeout TO '15000ms';
+```
 
 ## Development
 

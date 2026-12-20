@@ -28,14 +28,36 @@ X-RateLimit-Reset: 1735689600000
 { "error": "Too many requests, please slow down." }
 ```
 
-## Storage backend
+## Shared storage
 
-Counters are kept in **Upstash Redis** when `UPSTASH_REDIS_REST_URL` and
-`UPSTASH_REDIS_REST_TOKEN` are set, so limits hold across serverless instances.
-Without them the limiter falls back to a bounded in-memory store (capped at
-10,000 buckets with automatic pruning) — per-instance only, and fine for local
-development. If Redis is unreachable the limiter **fails open** rather than
-blocking legitimate traffic.
+Configure the same backend on every instance. The app selects the first
+configured option in this order.
+
+1. `REDIS_URL` for Valkey or Redis over TCP. Use `redis://localhost:6379/0`
+   locally or `rediss://user:password@host:6380/0` for TLS. URL-encode credentials.
+2. `VALKEY_HOST` with optional `VALKEY_PORT` (default 6379) and
+   `VALKEY_PASSWORD` for existing Compose deployments.
+3. `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for Upstash REST.
+
+The limiter uses one atomic Lua script per request. It uses the store clock
+to remove expired entries from a sorted set and records a unique entry for
+each accepted request. Rejected requests leave the reset time unchanged.
+The oldest accepted request determines when the next slot becomes available.
+
+The store must support Lua scripts, sorted sets, `TIME`, key expiry and
+ordinary string commands. The readiness endpoint checks `PING`. Without a
+configured provider, each process keeps its own cache and up to 10,000 rate
+limit buckets. When the shared store fails, the app logs the failure and
+uses this local fallback. Limits and cache entries can diverge across
+instances during an outage.
+
+## Analytics cache
+
+The analytics endpoint shares results for one hour. Concurrent requests in
+one process share a single refresh. Across processes, one worker holds a
+30-second lock while the others wait for the cached result. Only the current
+lock owner can publish a result or release the lock. An abandoned lock expires
+automatically. Failed queries never populate the cache.
 
 ## Client IP resolution
 

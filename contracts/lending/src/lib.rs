@@ -206,6 +206,26 @@ pub struct LoanRecord {
     pub last_rate_update: u64,
 }
 
+// Snapshot the valuation inputs while the position is underwater. Subsequent
+// debt reductions and collateral deposits refresh the evidence for all its loans.
+#[contracttype]
+#[derive(Clone)]
+struct GraceCollateral {
+    asset: Address,
+    amount: i128,
+    factor: u32,
+    price: i128,
+}
+
+#[contracttype]
+#[derive(Clone)]
+struct GraceWindow {
+    start: u64,
+    sequence: u64,
+    debt: i128,
+    collateral: Vec<GraceCollateral>,
+}
+
 /// A partial/full payment record.
 #[contracttype]
 #[derive(Clone)]
@@ -280,7 +300,11 @@ pub enum DataKey {
     /// Referral Rewards contract address (Issue #266)
     ReferralContract,
     /// Grace period start timestamp for undercollateralized loans (Issue #157)
-    GracePeriodStart(u32),
+    GracePeriodStart(u32), // Legacy timers lack recovery evidence.
+    GraceWindow(u32),
+    RecoverySequence,
+    ConfigRecoverySequence(Address),
+    RecoveryQuotes(Address),
     /// BorrowerReputationContract address — source of truth for tiers and
     /// credit limits (Issue #335)
     ReputationContract,
@@ -377,7 +401,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
-        Self::assert_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.deployer().update_current_contract_wasm(new_wasm_hash);
     }
 
@@ -639,7 +663,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.storage()
             .instance()
             .set(&DataKey::WhitelistedAsset(asset), &true);
@@ -714,7 +738,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.storage()
             .instance()
             .set(&DataKey::Governance, &governance);
@@ -976,7 +1000,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         if new_fee_bps > MAX_FLASH_LOAN_FEE_BPS {
             panic!("Fee exceeds MAX_FLASH_LOAN_FEE_BPS");
         }
@@ -1057,7 +1081,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
         env.storage().instance().set(&DataKey::PriceOracle, &oracle);
         env.events()
             .publish((symbol_short!("oracle"), symbol_short!("set")), oracle);
@@ -1094,7 +1118,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
 
         if prices.is_empty() {
             panic!("At least one oracle price sample is required");
@@ -1113,9 +1137,11 @@ impl LendingContract {
             panic!("Asset is not whitelisted");
         }
 
+        let previous = Self::stored_asset_price(&env, &asset);
         env.storage()
             .instance()
             .set(&DataKey::OraclePriceSamples(asset.clone()), &prices);
+        Self::record_price_improvement(&env, &asset, previous);
         env.storage()
             .instance()
             .set(&DataKey::OraclePriceUpdatedAt(asset), &env.ledger().timestamp());
@@ -1126,7 +1152,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
 
         if price <= 0 {
             panic!("TWAP price must be positive");
@@ -1140,9 +1166,11 @@ impl LendingContract {
             panic!("Asset is not whitelisted");
         }
 
+        let previous = Self::stored_asset_price(&env, &asset);
         env.storage()
             .instance()
             .set(&DataKey::OracleTwapPrice(asset.clone()), &price);
+        Self::record_price_improvement(&env, &asset, previous);
         env.storage()
             .instance()
             .set(&DataKey::OraclePriceUpdatedAt(asset), &env.ledger().timestamp());
@@ -1171,7 +1199,7 @@ impl LendingContract {
         runtime::extend_instance(&env);
         Self::assert_not_reentrant(&env);
         caller.require_auth();
-        Self::assert_multisig_admin(&env, &caller);
+        Self::assert_governance_admin(&env, &caller);
 
         // Validate — must be a whitelisted asset
         if !env
@@ -1195,6 +1223,11 @@ impl LendingContract {
             volatility_bps: clamped_volatility,
         };
 
+        let old = Self::get_asset_collateral_config(env.clone(), asset.clone());
+        if clamped_factor > old.collateral_factor_bps || safe_config.has_price_oracle != old.has_price_oracle {
+            let sequence = Self::next_recovery_sequence(&env);
+            env.storage().instance().set(&DataKey::ConfigRecoverySequence(asset.clone()), &sequence);
+        }
         env.storage()
             .instance()
             .set(&DataKey::CollateralConfig(asset.clone()), &safe_config);
@@ -1286,26 +1319,7 @@ impl LendingContract {
 
         runtime::persistent(&env).set(&key, &new_entries);
 
-        // Check if health factor improved after deposit (Issue #157)
-        // If health factor is now >= 1.0, clear grace periods for all borrower's loans
-        let health_factor = Self::get_health_factor(env.clone(), borrower.clone());
-        if health_factor >= 10_000 {
-            // Health factor is healthy, clear any active grace periods
-            let loan_count = Self::get_borrower_loan_count(env.clone(), borrower.clone());
-            for i in 0..loan_count {
-                let loan_id = Self::get_borrower_loan_at(env.clone(), borrower.clone(), i);
-                let grace_key = DataKey::GracePeriodStart(loan_id);
-                if runtime::persistent(&env).has(&grace_key) {
-                    env.storage().persistent().remove(&grace_key);
-                    
-                    // Emit grace period cleared event
-                    env.events().publish(
-                        (symbol_short!("grace"), symbol_short!("cleared")),
-                        (loan_id, borrower.clone(), health_factor),
-                    );
-                }
-            }
-        }
+        Self::clear_grace_on_recovery(&env, &borrower);
 
         env.events().publish(
             (symbol_short!("collat"), symbol_short!("deposit")),
@@ -1707,6 +1721,7 @@ impl LendingContract {
         loan.escrow_id = 0;
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
+        Self::clear_grace_on_recovery(&env, &loan.borrower);
         env.events()
             .publish((symbol_short!("loan"), symbol_short!("revoked")), loan_id);
     }
@@ -1781,43 +1796,13 @@ impl LendingContract {
 
         // Reduce remaining balance (clamped to 0)
         if amount >= loan.remaining_due {
-            loan.remaining_due = 0;
-            loan.status = LoanStatus::Repaid;
-
-            // Distribute loyalty rewards if repaid on time
-            let now = env.ledger().timestamp();
-            if now <= loan.due_at {
-                if let Some(loyalty) = env
-                    .storage()
-                    .instance()
-                    .get::<DataKey, Address>(&DataKey::LoyaltyContract)
-                {
-                    let tier: u32 = runtime::persistent(&env)
-                        .get(&DataKey::LoanReputationTier(loan_id))
-                        .unwrap_or(0);
-                    let duration_days = loan.duration_days;
-                    let loan_amount = loan.amount;
-                    let caller = env.current_contract_address();
-
-                    let client = LoyaltyClient::new(&env, &loyalty);
-                    let _reward = client.distribute_reward(
-                        &env,
-                        &caller,
-                        &loan.borrower,
-                        &loan_amount,
-                        &duration_days,
-                        &tier,
-                    );
-                }
-            }
+            Self::settle_loan(&env, &mut loan);
         } else {
             loan.remaining_due -= amount;
         }
 
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
-        if loan.status == LoanStatus::Repaid {
-            Self::remove_active_loan_id(&env, &loan.borrower, loan_id);
-        }
+        Self::clear_grace_on_recovery(&env, &loan.borrower);
         env.events().publish(
             (symbol_short!("loan"), symbol_short!("payment")),
             (loan_id, amount, loan.remaining_due, loan.status.clone()),
@@ -1841,7 +1826,7 @@ impl LendingContract {
         }
 
         // Check if loan is eligible for liquidation (respects 12-hour grace period)
-        if !Self::liquidation_eligibility(&env, loan_id) {
+        if !Self::check_liquidation_eligibility(env.clone(), loan_id) {
             panic!("Loan is not eligible for liquidation yet - grace period active or health factor is healthy");
         }
 
@@ -1850,7 +1835,8 @@ impl LendingContract {
         Self::remove_active_loan_id(&env, &loan.borrower, loan_id);
 
         // Clean up grace period tracking since loan is now defaulted
-        env.storage().persistent().remove(&DataKey::GracePeriodStart(loan_id));
+        env.storage().persistent().remove(&DataKey::GraceWindow(loan_id));
+        Self::clear_grace_on_recovery(&env, &loan.borrower);
 
         // Emit liquidation event with health factor context
         let health_factor = Self::get_health_factor(env.clone(), loan.borrower.clone());
@@ -2045,7 +2031,7 @@ impl LendingContract {
     /// Only applies to Floating-rate loans. Recalculates remaining interest.
     pub fn update_floating_rate(env: Env, caller: Address, loan_id: u32, new_rate_bps: u32) {
         runtime::extend_instance(&env);
-        Self::assert_not_reentrant(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
 
@@ -2059,34 +2045,30 @@ impl LendingContract {
 
         let now = env.ledger().timestamp();
 
-        // Compute remaining days
-        let remaining_secs = loan.due_at.saturating_sub(now);
-        let remaining_days = (remaining_secs / 86_400) as u32;
-
-        // Recalculate: amount already paid stays, recompute interest on remaining principal
-        let paid_so_far = loan.total_due - loan.remaining_due;
-        let remaining_principal = if loan.remaining_due > 0 {
-            // Approximate remaining principal from remaining_due and old rate
+        // The schedule uses simple interest on the original principal. Replace only
+        // its unelapsed portion, keeping prior charges and payments in the ledger.
+        let seconds = loan.due_at.saturating_sub(now);
+        let forward_interest = |rate: u32| {
             loan.amount
-        } else {
-            0
+                .checked_mul(i128::from(rate))
+                .and_then(|n| n.checked_mul(i128::from(seconds)))
+                .expect("Overflow computing forward interest")
+                / (10_000 * 365 * 86_400_i128)
         };
-
-        let new_interest =
-            Self::calculate_interest(remaining_principal, new_rate_bps, remaining_days);
-        let new_total_due = loan
-            .amount
-            .checked_add(new_interest)
-            .expect("Overflow recomputing total_due");
-        loan.total_due = new_total_due;
-        loan.remaining_due = new_total_due
-            .checked_sub(paid_so_far)
-            .expect("Underflow computing new remaining_due");
+        let delta = forward_interest(new_rate_bps) - forward_interest(loan.interest_rate_bps);
+        // A rate decrease can discharge the outstanding balance after a prepayment.
+        let adjustment = delta.max(-loan.remaining_due);
+        loan.total_due = loan.total_due.checked_add(adjustment).expect("Overflow updating total due");
+        loan.remaining_due = loan.remaining_due.checked_add(adjustment).expect("Overflow updating remaining due");
+        if loan.remaining_due == 0 {
+            Self::settle_loan(&env, &mut loan);
+        }
         loan.interest_rate_bps = new_rate_bps;
         loan.last_rate_update = now;
 
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
+        Self::clear_grace_on_recovery(&env, &loan.borrower);
         env.events().publish(
             (symbol_short!("loan"), symbol_short!("ratechg")),
             (loan_id, new_rate_bps, loan.remaining_due),
@@ -2215,8 +2197,11 @@ impl LendingContract {
             .expect("Index out of bounds")
     }
 
-    /// Get the total active debt for a borrower across all their active loans.
-    /// Used to enforce collateralization on withdrawal.
+    /// Aggregate approved and active debt used in borrower health calculations.
+    pub fn get_active_debt(env: Env, borrower: Address) -> i128 {
+        Self::get_total_active_debt_of_borrower(&env, &borrower)
+    }
+
     fn get_total_active_debt_of_borrower(env: &Env, borrower: &Address) -> i128 {
         let loans: Vec<u32> = runtime::persistent(env).get(&DataKey::ActiveLoans(borrower.clone())).unwrap_or(Vec::new(env));
         let mut total_debt: i128 = 0;
@@ -2306,74 +2291,191 @@ impl LendingContract {
         }
     }
 
-    /// Check if a loan is eligible for liquidation (Issue #157).
-    /// 
-    /// Returns true if the loan can be liquidated, false otherwise.
-    /// 
-    /// Liquidation eligibility requirements:
-    /// 1. The loan must have an active borrower with health factor < 1.0 (< 10_000 bps)
-    /// 2. If this is the first time undercollateralized, grace period starts
-    /// 3. After 12-hour grace period expires, liquidation is allowed
-    /// 
-    /// This gives borrowers time to top up collateral before liquidation.
+    /// Inspect eligibility without starting or clearing a grace window.
     pub fn check_liquidation_eligibility(env: Env, loan_id: u32) -> bool {
-        runtime::extend_instance(&env);
-        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
-        Self::liquidation_eligibility(&env, loan_id)
+        Self::liquidation_grace_status(env, loan_id) == symbol_short!("eligible")
     }
 
-    fn liquidation_eligibility(env: &Env, loan_id: u32) -> bool {
+    pub fn liquidation_grace_status(env: Env, loan_id: u32) -> Symbol {
         let loan = Self::get_loan(env.clone(), loan_id);
-        
-        // Only active loans can be liquidated
-        if loan.status != LoanStatus::Active {
-            return false;
+        if loan.status != LoanStatus::Active
+            || Self::get_health_factor(env.clone(), loan.borrower.clone()) >= 10_000
+        {
+            return symbol_short!("healthy");
         }
-        
-        let health_factor = Self::get_health_factor(env.clone(), loan.borrower.clone());
-        
-        // If health factor >= 1.0 (10_000 bps), position is healthy
-        if health_factor >= 10_000 {
-            // Clear any existing grace period since position is now healthy
-            if runtime::persistent(env).has(&DataKey::GracePeriodStart(loan_id)) {
-                env.storage().persistent().remove(&DataKey::GracePeriodStart(loan_id));
-            }
-            return false;
-        }
-        
-        // Health factor < 1.0, check grace period
-        let now = env.ledger().timestamp();
-        let grace_start: Option<u64> = runtime::persistent(env)
-            .get(&DataKey::GracePeriodStart(loan_id));
-        
-        match grace_start {
-            None => {
-                // First time undercollateralized - start grace period
-                runtime::persistent(env).set(&DataKey::GracePeriodStart(loan_id), &now);
-                
-                // Emit grace period start event
-                env.events().publish(
-                    (symbol_short!("grace"), symbol_short!("start")),
-                    (loan_id, loan.borrower.clone(), health_factor, now),
-                );
-                
-                false // Not eligible yet, grace period just started
-            }
-            Some(start_time) => {
-                let elapsed = now.saturating_sub(start_time);
-                
-                if elapsed >= GRACE_PERIOD_SECONDS {
-                    // Grace period expired, loan is eligible for liquidation
-                    true
+        let window: Option<GraceWindow> =
+            runtime::persistent(&env).get(&DataKey::GraceWindow(loan_id));
+        if let Some(window) = window {
+            if Self::continuously_underwater(&env, &window) {
+                return if env.ledger().timestamp().saturating_sub(window.start)
+                    >= GRACE_PERIOD_SECONDS
+                {
+                    symbol_short!("eligible")
                 } else {
-                    // Still within grace period
-                    false
+                    symbol_short!("waiting")
+                };
+            }
+        }
+        symbol_short!("start")
+    }
+
+    /// Recheck on submission so retries never extend a valid window.
+    pub fn start_or_update_grace_period(env: Env, caller: Address, loan_id: u32) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
+        caller.require_auth();
+        Self::assert_admin(&env, &caller);
+        let status = Self::liquidation_grace_status(env.clone(), loan_id);
+        let key = DataKey::GraceWindow(loan_id);
+        if status == symbol_short!("healthy") {
+            env.storage().persistent().remove(&key);
+        } else if status == symbol_short!("start") {
+            let now = env.ledger().timestamp();
+            let loan = Self::get_loan(env.clone(), loan_id);
+            runtime::persistent(&env).set(&key, &Self::grace_snapshot(&env, &loan.borrower, now));
+            let health = Self::get_health_factor(env.clone(), loan.borrower.clone());
+            env.events().publish(
+                (symbol_short!("grace"), symbol_short!("start")),
+                (loan_id, loan.borrower, health, now),
+            );
+        }
+    }
+
+    fn next_recovery_sequence(env: &Env) -> u64 {
+        let sequence: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::RecoverySequence)
+            .unwrap_or(0);
+        let next = sequence.checked_add(1).expect("Recovery sequence overflow");
+        env.storage()
+            .instance()
+            .set(&DataKey::RecoverySequence, &next);
+        next
+    }
+
+    // Newer, higher quotes subsume older, lower peaks. If the bounded list
+    // fills, merge the two oldest peaks, conservatively dating the higher one
+    // at the later sequence. This can extend grace but never shorten it.
+    fn record_price_improvement(env: &Env, asset: &Address, previous: Option<i128>) {
+        let price = Self::stored_asset_price(env, asset).unwrap();
+        if previous.is_some_and(|old| price <= old) {
+            return;
+        }
+        let sequence = Self::next_recovery_sequence(env);
+        let key = DataKey::RecoveryQuotes(asset.clone());
+        let mut peaks: Vec<(u64, i128)> =
+            runtime::persistent(env).get(&key).unwrap_or(Vec::new(env));
+        while peaks.last().is_some_and(|(_, peak)| peak <= price) {
+            peaks.pop_back();
+        }
+        if peaks.len() == 16 {
+            let (_, highest) = peaks.pop_front().unwrap();
+            let (later, _) = peaks.first().unwrap();
+            peaks.set(0, (later, highest));
+        }
+        peaks.push_back((sequence, price));
+        runtime::persistent(env).set(&key, &peaks);
+    }
+
+    fn grace_snapshot(env: &Env, borrower: &Address, start: u64) -> GraceWindow {
+        let mut collateral = Vec::new(env);
+        for entry in Self::get_user_collateral_entries(env.clone(), borrower.clone()) {
+            let config = Self::get_asset_collateral_config(env.clone(), entry.asset.clone());
+            let price = Self::get_asset_price(env, &entry.asset, &config);
+            collateral.push_back(GraceCollateral {
+                asset: entry.asset,
+                amount: entry.amount,
+                factor: config.collateral_factor_bps,
+                price,
+            });
+        }
+        GraceWindow {
+            start,
+            collateral,
+            sequence: env
+                .storage()
+                .instance()
+                .get(&DataKey::RecoverySequence)
+                .unwrap_or(0),
+            debt: Self::get_total_active_debt_of_borrower(env, borrower),
+        }
+    }
+
+    fn continuously_underwater(env: &Env, window: &GraceWindow) -> bool {
+        let mut power = 0_i128;
+        for entry in window.collateral.iter() {
+            let config_change: u64 = env
+                .storage()
+                .instance()
+                .get(&DataKey::ConfigRecoverySequence(entry.asset.clone()))
+                .unwrap_or(0);
+            if config_change > window.sequence {
+                return false;
+            }
+            let peaks: Vec<(u64, i128)> = runtime::persistent(env)
+                .get(&DataKey::RecoveryQuotes(entry.asset))
+                .unwrap_or(Vec::new(env));
+            let high = peaks
+                .iter()
+                .find(|(sequence, _)| *sequence > window.sequence)
+                .map_or(entry.price, |(_, price)| entry.price.max(price));
+            let Some(adjusted) = entry
+                .amount
+                .checked_mul(high)
+                .map(|value| value / PRICE_PRECISION)
+                .and_then(|value| value.checked_mul(i128::from(entry.factor)))
+            else {
+                return false;
+            };
+            power = power.saturating_add(adjusted / 10_000);
+        }
+        power < window.debt
+    }
+
+    fn clear_grace_on_recovery(env: &Env, borrower: &Address) {
+        let loans: Vec<u32> = runtime::persistent(env)
+            .get(&DataKey::ActiveLoans(borrower.clone()))
+            .unwrap_or(Vec::new(env));
+        if !loans
+            .iter()
+            .any(|id| runtime::persistent(env).has(&DataKey::GraceWindow(id)))
+        {
+            return;
+        }
+        // A stale quote must never block repayment. Discard grace evidence
+        // when the resulting position cannot be valued reliably.
+        let prices_available = Self::get_user_collateral_entries(env.clone(), borrower.clone())
+            .iter()
+            .all(|entry| {
+                let updated: Option<u64> = env
+                    .storage()
+                    .instance()
+                    .get(&DataKey::OraclePriceUpdatedAt(entry.asset.clone()));
+                Self::get_asset_collateral_config(env.clone(), entry.asset).has_price_oracle
+                    && updated.is_some_and(|t| {
+                        env.ledger().timestamp().saturating_sub(t) <= ORACLE_PRICE_MAX_AGE_SECONDS
+                    })
+            });
+        let health = prices_available.then(|| Self::get_health_factor(env.clone(), borrower.clone()));
+        for id in loans {
+            let key = DataKey::GraceWindow(id);
+            if let Some(window) = runtime::persistent(env).get::<_, GraceWindow>(&key) {
+                if health.is_none_or(|value| value >= 10_000) || !Self::continuously_underwater(env, &window) {
+                    env.storage().persistent().remove(&key);
+                    if let Some(value) = health {
+                        env.events().publish(
+                            (symbol_short!("grace"), symbol_short!("cleared")),
+                            (id, borrower.clone(), value),
+                        );
+                    }
+                } else {
+                    runtime::persistent(env)
+                        .set(&key, &Self::grace_snapshot(env, borrower, window.start));
                 }
             }
         }
     }
-
-    // ── Private helpers ───────────────────────────────────────────────────────
 
     /// Panic unless, for every asset named in `declared`, the summed declared
     /// amount is covered by the borrower's deposited `vault` balance for that
@@ -2468,24 +2570,22 @@ impl LendingContract {
             panic!("Collateral oracle price is stale: Oracle price for collateral asset is stale");
         }
 
+        Self::stored_asset_price(env, asset).expect("No oracle price registered for collateral asset")
+    }
+
+    fn stored_asset_price(env: &Env, asset: &Address) -> Option<i128> {
         let samples: Vec<i128> = env
             .storage()
             .instance()
             .get(&DataKey::OraclePriceSamples(asset.clone()))
             .unwrap_or(Vec::new(env));
         if !samples.is_empty() {
-            return Self::median_price(env, &samples);
+            return Some(Self::median_price(env, &samples));
         }
 
-        if let Some(twap_price) = env
-            .storage()
+        env.storage()
             .instance()
-            .get::<DataKey, i128>(&DataKey::OracleTwapPrice(asset.clone()))
-        {
-            return twap_price;
-        }
-
-        panic!("No oracle price registered for collateral asset");
+            .get(&DataKey::OracleTwapPrice(asset.clone()))
     }
 
     fn median_price(env: &Env, prices: &Vec<i128>) -> i128 {
@@ -2554,6 +2654,40 @@ impl LendingContract {
         numerator / (10_000_i128 * 365)
     }
 
+    fn settle_loan(env: &Env, loan: &mut LoanRecord) {
+        loan.remaining_due = 0;
+        loan.status = LoanStatus::Repaid;
+
+        // Distribute loyalty rewards if repaid on time
+        let now = env.ledger().timestamp();
+        if now <= loan.due_at {
+            if let Some(loyalty) = env
+                .storage()
+                .instance()
+                .get::<DataKey, Address>(&DataKey::LoyaltyContract)
+            {
+                let tier: u32 = runtime::persistent(&env)
+                    .get(&DataKey::LoanReputationTier(loan.id))
+                    .unwrap_or(0);
+                let duration_days = loan.duration_days;
+                let loan_amount = loan.amount;
+                let caller = env.current_contract_address();
+
+                let client = LoyaltyClient::new(env, &loyalty);
+                let _reward = client.distribute_reward(
+                    env,
+                    &caller,
+                    &loan.borrower,
+                    &loan_amount,
+                    &duration_days,
+                    &tier,
+                );
+            }
+        }
+        env.storage().persistent().remove(&DataKey::GraceWindow(loan.id));
+        Self::remove_active_loan_id(env, &loan.borrower, loan.id);
+    }
+
     fn store_borrower_loan_id(env: &Env, borrower: &Address, loan_id: u32) {
         let count_key = DataKey::BorrowerLoanCount(borrower.clone());
         let count: u32 = runtime::persistent(env).get(&count_key).unwrap_or(0);
@@ -2589,16 +2723,17 @@ impl LendingContract {
         runtime::persistent(env).set(&count_key, &(count + 1));
     }
 
-    fn assert_admin(env: &Env, caller: &Address) {
-        // Check multisig admins first, then fall back to single admin
-        let multisig_admins: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&DataKey::MultisigAdmins)
-            .unwrap_or(Vec::new(env));
-        if !multisig_admins.is_empty() && multisig_admins.iter().any(|a| a == *caller) {
-            return;
+    fn assert_governance_admin(env: &Env, caller: &Address) {
+        if let Some(linked) = env.storage().instance().get::<_, Address>(&DataKey::MultiSigAdmin) {
+            if *caller != linked {
+                panic!("Unauthorised: caller is not a multisig admin");
+            }
+        } else {
+            Self::assert_admin(env, caller);
         }
+    }
+
+    fn assert_admin(env: &Env, caller: &Address) {
         let admin: Address = env
             .storage()
             .instance()

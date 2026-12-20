@@ -863,6 +863,15 @@ fn create_request_struct(
 }
 
 #[test]
+#[should_panic(expected = "Unauthorised: caller is not admin")]
+fn pause_signer_cannot_whitelist_asset() {
+    let (env, contract_id, _, _, _, signer, _) = setup_with_multisig();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let target = Address::generate(&env);
+    client.whitelist_asset(&signer, &target);
+}
+
+#[test]
 fn test_setup_multisig() {
     let (env, contract_id, admin, _borrower, _collateral_asset, signer1, signer2) =
         setup_with_multisig();
@@ -1392,6 +1401,124 @@ fn test_update_floating_rate() {
     client.update_floating_rate(&admin, &loan_id, &2000);
     let loan_after = client.get_loan(&loan_id);
     assert_eq!(loan_after.interest_rate_bps, 2000);
+}
+
+#[test]
+fn near_maturity_repricing_preserves_fees_interest_and_payments() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(&env, &client, &admin, &borrower, &asset, &InterestRateModel::Fixed);
+    let original = client.get_loan(&id);
+    let half_day = 43_200;
+    env.ledger().set_timestamp(original.due_at - half_day);
+    client.switch_rate_model(&borrower, &id);
+    let fee = original.total_due * 50 / 10_000;
+    let scheduled = original.total_due + fee;
+
+    client.update_floating_rate(&admin, &id, &1000);
+    assert_eq!(client.get_loan(&id).remaining_due, scheduled);
+    let paid = original.amount + 1;
+    assert_eq!(client.record_payment(&admin, &id, &paid), LoanStatus::Active);
+
+    let forward = |rate: i128| original.amount * rate * i128::from(half_day) / (10_000 * 365 * 86_400);
+    let expected = scheduled - forward(1000) + forward(2000);
+    client.update_floating_rate(&admin, &id, &2000);
+    let repriced = client.get_loan(&id);
+    assert_eq!(repriced.total_due, expected);
+    assert_eq!(repriced.remaining_due, expected - paid);
+
+    env.ledger().set_timestamp(original.due_at);
+    client.update_floating_rate(&admin, &id, &0);
+    assert_eq!(client.get_loan(&id).remaining_due, expected - paid);
+    assert_eq!(client.record_payment(&admin, &id, &(expected - paid)), LoanStatus::Repaid);
+}
+
+#[test]
+fn rate_decrease_settles_fully_prepaid_repriced_balance() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(&env, &client, &admin, &borrower, &asset, &InterestRateModel::Floating);
+    let paid = client.get_loan(&id).total_due - 1;
+    client.record_payment(&admin, &id, &paid);
+    client.update_floating_rate(&admin, &id, &0);
+    let loan = client.get_loan(&id);
+    assert_eq!(loan.total_due, paid);
+    assert_eq!(loan.remaining_due, 0);
+    assert_eq!(loan.status, LoanStatus::Repaid);
+}
+
+#[test]
+fn price_recovery_between_keeper_runs_requires_a_new_grace_window() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(
+        &env,
+        &client,
+        &admin,
+        &borrower,
+        &asset,
+        &InterestRateModel::Fixed,
+    );
+    let quote = |price| client.set_asset_oracle_prices(&admin, &asset, &vec![&env, price]);
+    quote(10_000);
+    // Existing deployments may still contain a permissionlessly recorded start.
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::GracePeriodStart(id), &0_u64);
+    });
+    assert_eq!(client.liquidation_grace_status(&id), symbol_short!("start"));
+    assert!(!client.check_liquidation_eligibility(&id));
+    assert_eq!(client.liquidation_grace_status(&id), symbol_short!("start"));
+    assert!(client
+        .try_start_or_update_grace_period(&borrower, &id)
+        .is_err());
+    client.start_or_update_grace_period(&admin, &id);
+    let start = env.ledger().timestamp();
+    env.ledger().set_timestamp(start + GRACE_PERIOD_SECONDS);
+    quote(PRICE_PRECISION);
+    assert!(client.get_health_factor(&borrower) >= 10_000);
+    quote(10_000);
+    assert!(client.try_mark_defaulted(&admin, &id).is_err());
+    client.start_or_update_grace_period(&admin, &id);
+    env.ledger()
+        .set_timestamp(start + 2 * GRACE_PERIOD_SECONDS - 1);
+    // This price improvement leaves the borrower underwater.
+    quote(12_000);
+    client.start_or_update_grace_period(&admin, &id);
+    assert!(!client.check_liquidation_eligibility(&id));
+    env.ledger().set_timestamp(start + 2 * GRACE_PERIOD_SECONDS);
+    client.mark_defaulted(&admin, &id);
+    assert_eq!(client.get_loan(&id).status, LoanStatus::Defaulted);
+}
+
+#[test]
+fn partial_repayment_recovery_clears_grace_before_another_price_drop() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(
+        &env,
+        &client,
+        &admin,
+        &borrower,
+        &asset,
+        &InterestRateModel::Fixed,
+    );
+    let quote = |price| client.set_asset_oracle_prices(&admin, &asset, &vec![&env, price]);
+    quote(50_000);
+    client.start_or_update_grace_period(&admin, &id);
+    env.ledger()
+        .set_timestamp(env.ledger().timestamp() + GRACE_PERIOD_SECONDS);
+    quote(50_000);
+    let half = client.get_loan(&id).remaining_due / 2;
+    assert_eq!(
+        client.record_payment(&admin, &id, &half),
+        LoanStatus::Active
+    );
+    assert!(client.get_health_factor(&borrower) >= 10_000);
+    quote(10_000);
+    assert_eq!(client.liquidation_grace_status(&id), symbol_short!("start"));
+    assert!(client.try_mark_defaulted(&admin, &id).is_err());
 }
 
 /// update_floating_rate panics on a Fixed-rate loan.

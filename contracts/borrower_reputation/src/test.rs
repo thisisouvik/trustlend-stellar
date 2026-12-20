@@ -167,11 +167,6 @@ fn setup_with_oracle() -> (Env, Address, Address, Address, Address) {
 
     let contract_id = env.register(BorrowerReputationContract, (&admin,));
     let client = BorrowerReputationContractClient::new(&env, &contract_id);
-    // `set_oracle` is multisig-gated via `assert_multisig_admin`, which checks
-    // the `MultisigAdmins` Vec. We configure a single-admin multisig so the
-    // guard passes; this suite focuses on oracle ingestion, not multisig flow.
-    let admins = soroban_sdk::vec![&env, admin.clone()];
-    client.setup_multisig(&admin, &admins, &1);
     client.set_oracle(&admin, &oracle);
     client.init_borrower(&borrower);
 
@@ -334,6 +329,15 @@ fn setup_with_multisig() -> (Env, Address, Address, Address, Address) {
     client.setup_multisig(&admin, &admins, &2);
 
     (env, contract_id, admin, borrower, signer1)
+}
+
+#[test]
+#[should_panic(expected = "Unauthorised: caller is not admin")]
+fn pause_signer_cannot_set_zk_verifier() {
+    let (env, contract_id, _, _, signer) = setup_with_multisig();
+    let client = BorrowerReputationContractClient::new(&env, &contract_id);
+    let target = Address::generate(&env);
+    client.set_zk_verifier(&signer, &target);
 }
 
 #[test]

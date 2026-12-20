@@ -122,7 +122,7 @@ See [docs/](docs/) for detailed design notes on each subsystem.
 | Layer | Technology |
 |---|---|
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Framer Motion |
-| Backend | Next.js route handlers & server actions, Neon Postgres + Drizzle ORM, Vercel Blob (KYC documents) |
+| Backend | Next.js route handlers & server actions, PostgreSQL or Neon Serverless with Drizzle ORM, Vercel Blob (KYC documents) |
 | Auth | Sign-In with Stellar (SEP-10) → signed HttpOnly session cookie (`jose`) |
 | Blockchain | Stellar testnet, Soroban RPC, Horizon; `@stellar/stellar-sdk`, `@creit.tech/stellar-wallets-kit` |
 | Smart contracts | Rust / Soroban SDK, Cargo workspace in [`contracts/`](contracts/) |
@@ -140,11 +140,14 @@ git clone https://github.com/thisisouvik/trustlend-stellar.git
 cd trustlend-stellar
 npm install
 cp .env.example .env.local   # fill in DATABASE_URL, SESSION_SECRET, SIWS_SERVER_SECRET
-npm run db:migrate           # apply the Drizzle migrations to your Neon database
+npm run db:migrate           # export a direct DATABASE_URL in your shell first
 npm run dev                  # http://localhost:3000
 ```
 
-Without `DATABASE_URL` the app still boots and renders empty states, which is enough to explore the UI.
+The app detects Neon hosts and uses `pg` for other PostgreSQL URLs. See
+[database connections](docs/self-hosting.md#database-connections) to override
+the driver, tune PgBouncer or add a read replica. Without `DATABASE_URL` the
+app still boots and renders empty states, which is enough to explore the UI.
 
 The full walkthrough — Rust/Soroban toolchain, building and deploying contracts, running every test suite — is in **[docs/getting-started.md](docs/getting-started.md)**.
 

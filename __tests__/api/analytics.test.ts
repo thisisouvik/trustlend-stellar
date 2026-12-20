@@ -3,23 +3,18 @@ import type { NextRequest } from "next/server";
 import { GET } from "@/app/api/analytics/route";
 import {
   clearAnalyticsMemoryCacheForTests,
+  getOrLoadPlatformAnalytics,
 } from "@/lib/analytics-cache";
 
 import { createFakeDb } from "../helpers/fake-db";
 
 const mockGetDb = vi.fn();
-const mockGetCachedPlatformAnalytics = vi.fn();
-const mockSetCachedPlatformAnalytics = vi.fn();
 
 vi.mock("@/lib/db/client", () => ({
-  getDb: () => mockGetDb(),
+  getReadDb: () => mockGetReadDb(),
 }));
 
-vi.mock("@/lib/analytics-cache", () => ({
-  getCachedPlatformAnalytics: () => mockGetCachedPlatformAnalytics(),
-  setCachedPlatformAnalytics: (...args: unknown[]) => mockSetCachedPlatformAnalytics(...args),
-  clearAnalyticsMemoryCacheForTests: vi.fn(),
-}));
+vi.mock("@/lib/services/redis", () => ({ redis: null }));
 
 /**
  * fetchPlatformAnalytics runs four queries in parallel (loans, pool positions,
@@ -48,13 +43,11 @@ describe("GET /api/analytics", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearAnalyticsMemoryCacheForTests();
-    mockGetCachedPlatformAnalytics.mockReset();
-    mockSetCachedPlatformAnalytics.mockReset();
   });
 
   it("returns a cached payload without hitting the database", async () => {
     const cachedPayload = {
-      success: true,
+      success: true as const,
       metrics: {
         tvl: 123,
         totalRepaid: 45,
@@ -65,7 +58,7 @@ describe("GET /api/analytics", () => {
       generatedAt: "2026-06-29T00:00:00.000Z",
     };
 
-    mockGetCachedPlatformAnalytics.mockResolvedValue(cachedPayload);
+    await getOrLoadPlatformAnalytics(async () => cachedPayload);
 
     const response = await GET({
       nextUrl: new URL("http://localhost/api/analytics"),
@@ -74,13 +67,11 @@ describe("GET /api/analytics", () => {
 
     expect(response.status).toBe(200);
     expect(mockGetDb).not.toHaveBeenCalled();
-    expect(mockSetCachedPlatformAnalytics).not.toHaveBeenCalled();
     expect(await response.json()).toEqual(cachedPayload);
     expect(response.headers.get("x-analytics-cache")).toBe("hit");
   });
 
   it("returns aggregated platform metrics and stores them in cache", async () => {
-    mockGetCachedPlatformAnalytics.mockResolvedValue(null);
     mockGetDb.mockReturnValue(createDbStub());
 
     const response = await GET({
@@ -90,6 +81,7 @@ describe("GET /api/analytics", () => {
 
     expect(response.status).toBe(200);
 
+    expect(mockGetReadDb).toHaveBeenCalledOnce();
     const payload = await response.json();
     expect(payload.success).toBe(true);
     expect(payload.metrics).toMatchObject({
@@ -101,11 +93,11 @@ describe("GET /api/analytics", () => {
     });
     expect(response.headers.get("cache-control")).toContain("max-age=3600");
     expect(response.headers.get("x-analytics-cache")).toBe("miss");
-    expect(mockSetCachedPlatformAnalytics).toHaveBeenCalledTimes(1);
+    const cached = await getOrLoadPlatformAnalytics(async () => null);
+    expect(cached).toEqual({ payload, cache: "hit" });
   });
 
   it("returns a service unavailable response when the client cannot be created", async () => {
-    mockGetCachedPlatformAnalytics.mockResolvedValue(null);
     mockGetDb.mockReturnValue(null);
 
     const response = await GET({

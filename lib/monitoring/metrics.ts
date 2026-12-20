@@ -1,56 +1,139 @@
 import client from "prom-client";
 
-// ── Registry ──────────────────────────────────────────────────────────────────
-const register = new client.Registry();
+type PoolStats = { totalCount: number; idleCount: number; waitingCount: number };
 
-// ── Default Node.js metrics (memory, event loop, GC, etc.) ──────────────────
-client.collectDefaultMetrics({ register });
+function createMetrics() {
+  const register = new client.Registry();
+  client.collectDefaultMetrics({ register });
 
-// ── Custom HTTP metrics ───────────────────────────────────────────────────────
-export const httpRequestDuration = new client.Histogram({
-  name: "http_request_duration_seconds",
-  help: "Duration of HTTP requests in seconds",
-  labelNames: ["method", "path", "status"] as const,
-  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
-  registers: [register],
-});
+  const httpRequestDuration = new client.Histogram({
+    name: "http_request_duration_seconds",
+    help: "Duration of HTTP requests in seconds",
+    labelNames: ["method", "path", "status"] as const,
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+    registers: [register],
+  });
 
-export const httpRequestsTotal = new client.Counter({
-  name: "http_requests_total",
-  help: "Total number of HTTP requests",
-  labelNames: ["method", "path", "status"] as const,
-  registers: [register],
-});
+  const httpRequestsTotal = new client.Counter({
+    name: "http_requests_total",
+    help: "Total number of HTTP requests",
+    labelNames: ["method", "path", "status"] as const,
+    registers: [register],
+  });
 
-export const httpErrorsTotal = new client.Counter({
-  name: "http_errors_total",
-  help: "Total number of HTTP error responses (status >= 400)",
-  labelNames: ["method", "path", "status_code"] as const,
-  registers: [register],
-});
+  const httpErrorsTotal = new client.Counter({
+    name: "http_errors_total",
+    help: "Total number of HTTP error responses (status >= 400)",
+    labelNames: ["method", "path", "status_code"] as const,
+    registers: [register],
+  });
 
-// ── Scheduled Cron metrics ──────────────────────────────────────────────────
-export const cronExecutionsTotal = new client.Counter({
-  name: "cron_executions_total",
-  help: "Total number of scheduled cron job executions",
-  labelNames: ["job_name", "status"] as const,
-  registers: [register],
-});
+  const cronExecutionsTotal = new client.Counter({
+    name: "cron_executions_total",
+    help: "Total number of scheduled cron job executions",
+    labelNames: ["job_name", "status"] as const,
+    registers: [register],
+  });
 
-export const cronExecutionDuration = new client.Histogram({
-  name: "cron_execution_duration_seconds",
-  help: "Duration of scheduled cron job executions in seconds",
-  labelNames: ["job_name", "status"] as const,
-  buckets: [0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300],
-  registers: [register],
-});
+  const cronExecutionDuration = new client.Histogram({
+    name: "cron_execution_duration_seconds",
+    help: "Duration of scheduled cron job executions in seconds",
+    labelNames: ["job_name", "status"] as const,
+    buckets: [0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300],
+    registers: [register],
+  });
 
-export const cronAbortsTotal = new client.Counter({
-  name: "cron_aborts_total",
-  help: "Total number of scheduled cron jobs aborted by dead-man switch",
-  labelNames: ["job_name", "reason"] as const,
-  registers: [register],
-});
+  const cronAbortsTotal = new client.Counter({
+    name: "cron_aborts_total",
+    help: "Total number of scheduled cron jobs aborted by dead-man switch",
+    labelNames: ["job_name", "reason"] as const,
+    registers: [register],
+  });
+
+  const processMemoryBytes = new client.Gauge({
+    name: "process_memory_bytes",
+    help: "Node.js process memory usage in bytes (heapUsed + heapTotal + external + rss)",
+    labelNames: ["memory_type"] as const,
+    registers: [register],
+  });
+
+  const cacheRequests = new client.Counter({
+    name: "trustlend_cache_requests_total",
+    help: "Completed analytics cache lookups",
+    labelNames: ["result"] as const,
+    registers: [register],
+  });
+
+  const rateLimitHits = new client.Counter({
+    name: "trustlend_rate_limit_hits_total",
+    help: "Requests rejected by rate limiting",
+    labelNames: ["scope"] as const,
+    registers: [register],
+  });
+
+  const rpcDuration = new client.Histogram({
+    name: "trustlend_rpc_duration_seconds",
+    help: "Server RPC latency including timed out calls",
+    labelNames: ["chain", "operation", "outcome"] as const,
+    buckets: [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30],
+    registers: [register],
+  });
+
+  const pools = new Map<string, { pool: PoolStats; max: number }>();
+  new client.Gauge({
+    name: "trustlend_db_pool_connections",
+    help: "Pool occupancy and queued requests at scrape time",
+    labelNames: ["pool", "state"] as const,
+    registers: [register],
+    collect() {
+      for (const [name, { pool, max }] of pools) {
+        this.set({ pool: name, state: "active" }, pool.totalCount - pool.idleCount);
+        this.set({ pool: name, state: "idle" }, pool.idleCount);
+        this.set({ pool: name, state: "waiting" }, pool.waitingCount);
+        this.set({ pool: name, state: "max" }, max);
+      }
+    },
+  });
+
+  cacheRequests.inc({ result: "hit" }, 0);
+  cacheRequests.inc({ result: "miss" }, 0);
+
+  return {
+    register,
+    pools,
+    cacheRequests,
+    rateLimitHits,
+    rpcDuration,
+    httpRequestDuration,
+    httpRequestsTotal,
+    httpErrorsTotal,
+    cronExecutionsTotal,
+    cronExecutionDuration,
+    cronAbortsTotal,
+    processMemoryBytes
+  };
+}
+
+// Next bundles routes and instrumentation separately in the same process.
+const shared = globalThis as typeof globalThis & { trustlendMetrics?: ReturnType<typeof createMetrics> };
+export const {
+  register,
+  pools,
+  cacheRequests,
+  rateLimitHits,
+  rpcDuration,
+  httpRequestDuration,
+  httpRequestsTotal,
+  httpErrorsTotal,
+  cronExecutionsTotal,
+  cronExecutionDuration,
+  cronAbortsTotal,
+  processMemoryBytes
+} = shared.trustlendMetrics ??= createMetrics();
+
+export function observePool(name: "primary" | "replica" | "transactions", pool: PoolStats, max: number) {
+  pools.set(name, { pool, max });
+}
 
 export function recordCronMetrics(
   jobName: string,
@@ -67,14 +150,6 @@ export function recordCronMetrics(
     });
   }
 }
-
-// ── Memory gauge (complements default metrics with a simpler alias) ──────────
-export const processMemoryBytes = new client.Gauge({
-  name: "process_memory_bytes",
-  help: "Node.js process memory usage in bytes (heapUsed + heapTotal + external + rss)",
-  labelNames: ["memory_type"] as const,
-  registers: [register],
-});
 
 /**
  * Update the process memory gauge at scrape time so the value is fresh.
@@ -159,6 +234,3 @@ export async function generateMetricsResponse(): Promise<string> {
   observeMemoryUsage();
   return register.metrics();
 }
-
-// ── Expose register for testing ──────────────────────────────────────────────
-export { register };

@@ -168,3 +168,36 @@ PgBouncer pool, then use database saturation, memory use, and request latency
 from a representative load test to tune resources. The number of registered
 accounts alone does not describe concurrent load. The stack uses one host
 and its local volumes.
+
+## Monitoring
+
+Open Grafana at http://localhost:3001 and select the TrustLend folder.
+Compose provisions API, DB, Cache, Worker and RPC dashboards. Prometheus
+scrapes every 30 seconds. Rate panels need at least two samples. DB graphs
+show the application's TCP and WebSocket pools, excluding stateless Neon
+HTTP requests. Cache graphs measure platform analytics requests.
+
+The Worker dashboard reads cron metrics from the app by default. With the
+separate BullMQ worker from #544, set `infra/oss/worker-targets.json` to
+`[{"targets":["worker:8090"]}]` and recreate Prometheus. Both targets use
+METRICS_BEARER_TOKEN. Keep the metrics ports internal.
+
+Next.js server spans provide API latency and status. The Node tracer propagates
+W3C context. Set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT to a trusted OTLP/HTTP
+receiver URL ending in /v1/traces to export traces. Leave it blank to disable
+export. Apply access controls and URL redaction at the receiver. The RPC
+dashboard separates Stellar contract calls from synthetic health probes.
+Compose probes configured Stellar, EVM and Solana URLs every 30 seconds.
+Set RPC_PROBES_ENABLED=false to disable these background requests.
+
+Alertmanager groups alerts locally without outbound delivery. To enable
+notifications, mount infra/oss/alertmanager.external.example.yml in place of
+alertmanager.yml, remove unused receiver blocks, set the channel or chat ID
+and mount matching read-only secret files under /run/secrets. Keep credentials
+out of Git. Validate the running stack with:
+
+```sh
+docker compose exec prometheus promtool check config /etc/prometheus/prometheus.yml
+docker compose exec alertmanager amtool check-config /etc/alertmanager/alertmanager.yml
+docker compose logs grafana prometheus alertmanager
+```

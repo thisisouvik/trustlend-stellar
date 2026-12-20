@@ -1,3 +1,4 @@
+import { rateLimitHits } from "@/lib/monitoring/metrics";
 import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import { redis, slidingWindow, type RateLimitResult } from "@/lib/services/redis";
@@ -211,6 +212,8 @@ async function countAgainstBucket(
     return null;
   }
 
+  const scope = bucket === "global:api" ? "global" : bucket.startsWith("/") ? "route" : "identity";
+  rateLimitHits.inc({ scope });
   const retryAfterSeconds = Math.max(1, Math.ceil((result.reset - Date.now()) / 1_000));
 
   return NextResponse.json(

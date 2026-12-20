@@ -1447,6 +1447,80 @@ fn rate_decrease_settles_fully_prepaid_repriced_balance() {
     assert_eq!(loan.status, LoanStatus::Repaid);
 }
 
+#[test]
+fn price_recovery_between_keeper_runs_requires_a_new_grace_window() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(
+        &env,
+        &client,
+        &admin,
+        &borrower,
+        &asset,
+        &InterestRateModel::Fixed,
+    );
+    let quote = |price| client.set_asset_oracle_prices(&admin, &asset, &vec![&env, price]);
+    quote(10_000);
+    // Existing deployments may still contain a permissionlessly recorded start.
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::GracePeriodStart(id), &0_u64);
+    });
+    assert_eq!(client.liquidation_grace_status(&id), symbol_short!("start"));
+    assert!(!client.check_liquidation_eligibility(&id));
+    assert_eq!(client.liquidation_grace_status(&id), symbol_short!("start"));
+    assert!(client
+        .try_start_or_update_grace_period(&borrower, &id)
+        .is_err());
+    client.start_or_update_grace_period(&admin, &id);
+    let start = env.ledger().timestamp();
+    env.ledger().set_timestamp(start + GRACE_PERIOD_SECONDS);
+    quote(PRICE_PRECISION);
+    assert!(client.get_health_factor(&borrower) >= 10_000);
+    quote(10_000);
+    assert!(client.try_mark_defaulted(&admin, &id).is_err());
+    client.start_or_update_grace_period(&admin, &id);
+    env.ledger()
+        .set_timestamp(start + 2 * GRACE_PERIOD_SECONDS - 1);
+    // This price improvement leaves the borrower underwater.
+    quote(12_000);
+    client.start_or_update_grace_period(&admin, &id);
+    assert!(!client.check_liquidation_eligibility(&id));
+    env.ledger().set_timestamp(start + 2 * GRACE_PERIOD_SECONDS);
+    client.mark_defaulted(&admin, &id);
+    assert_eq!(client.get_loan(&id).status, LoanStatus::Defaulted);
+}
+
+#[test]
+fn partial_repayment_recovery_clears_grace_before_another_price_drop() {
+    let (env, contract_id, admin, borrower, asset) = setup();
+    let client = LendingContractClient::new(&env, &contract_id);
+    let id = create_and_activate_loan(
+        &env,
+        &client,
+        &admin,
+        &borrower,
+        &asset,
+        &InterestRateModel::Fixed,
+    );
+    let quote = |price| client.set_asset_oracle_prices(&admin, &asset, &vec![&env, price]);
+    quote(50_000);
+    client.start_or_update_grace_period(&admin, &id);
+    env.ledger()
+        .set_timestamp(env.ledger().timestamp() + GRACE_PERIOD_SECONDS);
+    quote(50_000);
+    let half = client.get_loan(&id).remaining_due / 2;
+    assert_eq!(
+        client.record_payment(&admin, &id, &half),
+        LoanStatus::Active
+    );
+    assert!(client.get_health_factor(&borrower) >= 10_000);
+    quote(10_000);
+    assert_eq!(client.liquidation_grace_status(&id), symbol_short!("start"));
+    assert!(client.try_mark_defaulted(&admin, &id).is_err());
+}
+
 /// update_floating_rate panics on a Fixed-rate loan.
 #[test]
 #[should_panic(expected = "Loan is not using floating rate model")]

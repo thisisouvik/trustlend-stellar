@@ -115,9 +115,13 @@ Set the Stellar testnet contract IDs and sign-in credentials from
 [.env.example](../.env.example) when testing wallet flows. Variables beginning
 with `NEXT_PUBLIC_` that are listed in Compose are compiled into the browser
 bundle, so rebuild the app image after changing them. Mailpit accepts local
-SMTP on port 1025 inside the Compose network. The app submits its existing
-email templates to Mailpit's send API. Set `MAILPIT_URL=` and supply the Resend
-settings if you need delivery outside the local inbox. [Mailpit send API](https://mailpit.axllent.org/docs/api-v1/)
+SMTP on port 1025 inside the Compose network. Compose uses Nodemailer with
+`EMAIL_PROVIDER=smtp` and `SMTP_URL=smtp://mailpit:1025`. Trigger a notification
+and check the local inbox at http://localhost:8025. For a relay, configure
+`SMTP_FROM_EMAIL` and an SMTP URL with percent-encoded credentials and TLS.
+Set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `RESEND_FROM_EMAIL` for Resend.
+Outside Compose, leaving the provider unset preserves Mailpit HTTP when
+`MAILPIT_URL` is set and otherwise selects Resend.
 
 The worker runs payment reminders, default management and reputation scoring
 at the UTC times in `vercel.json`. Set `ENABLE_ONCHAIN_KEEPERS=true` after

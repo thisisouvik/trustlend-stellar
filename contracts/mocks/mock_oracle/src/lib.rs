@@ -205,7 +205,7 @@ mod test {
         (env, contract_id, admin)
     }
 
-    fn client(env: &Env, contract_id: &soroban_sdk::Address) -> MockOracleContractClient {
+    fn client<'a>(env: &'a Env, contract_id: &Address) -> MockOracleContractClient<'a> {
         MockOracleContractClient::new(env, contract_id)
     }
 

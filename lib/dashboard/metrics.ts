@@ -109,6 +109,7 @@ function parseMeta(raw: unknown): LedgerMeta {
 
 export async function getLenderDashboardMetrics(
   userId: string,
+  options: { throwOnError?: boolean } = {},
 ): Promise<LenderDashboardMetrics> {
   const db = getDb();
   if (!db) {
@@ -186,7 +187,8 @@ export async function getLenderDashboardMetrics(
       activePositions: poolActive + p2pActiveCount,
       defaultRate: 0,
     };
-  } catch {
+  } catch (error) {
+    if (options.throwOnError) throw error;
     return { deployedCapital: 0, totalEarnings: 0, activePositions: 0, defaultRate: 0 };
   }
 }

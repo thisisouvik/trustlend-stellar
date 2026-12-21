@@ -9,31 +9,49 @@ import {
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { metaString } from "@/lib/db/metadata";
-import { getProfile } from "@/lib/db/queries";
-import { positionToRow } from "@/lib/db/rows";
-import { ledgerTransactions, loanRepayments, loans as loansTable, poolPositions } from "@/lib/db/schema";
+import { ledgerTransactions, loanRepayments, loans as loansTable, poolPositions, profiles } from "@/lib/db/schema";
 import { formatCurrency } from "@/lib/utils/formatting";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import { LenderUtilizationChart } from "@/components/dashboard/LenderUtilizationChart";
 import Link from "next/link";
 
+// Only optional reads belong here. Authentication and redirects must propagate.
+async function readSection<T>(section: string, query: PromiseLike<T>): Promise<T | null> {
+  try {
+    return await query;
+  } catch (error) {
+    // Drizzle error messages can include query parameters and account details.
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code = cause && typeof cause === "object" && "code" in cause ? cause.code : null;
+    console.error("[lender] unavailable", section,
+      typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : "unknown");
+    return null;
+  }
+}
+
 export default async function LenderHomePage() {
   const { user } = await requireAuthenticatedUser("lender");
   const walletAddress =
     String(user.walletAddress ?? "") || null;
-  const metrics = await getLenderDashboardMetrics(user.id);
   const db = getDb();
 
-  const [positionRows, profile, p2pInvestments, [openLoanCountRow]] = db
+  const [positionRows, profileRows, fundingRows, countRows, metrics] = db
     ? await Promise.all([
-        db
-          .select()
+        readSection("pool deposits", db
+          .select({
+            id: poolPositions.id,
+            poolId: poolPositions.poolId,
+            status: poolPositions.status,
+            principalAmount: poolPositions.principalAmount,
+            earnedInterest: poolPositions.earnedInterest,
+          })
           .from(poolPositions)
           .where(eq(poolPositions.lenderId, user.id))
           .orderBy(desc(poolPositions.createdAt))
-          .limit(5),
-        getProfile(db, user.id),
-        db
+          .limit(5)),
+        readSection("verification status", db.select({ kycStatus: profiles.kycStatus })
+          .from(profiles).where(eq(profiles.id, user.id)).limit(1)),
+        readSection("direct loans", db
           .select({
             id: ledgerTransactions.id,
             ref_id: ledgerTransactions.refId,
@@ -46,22 +64,23 @@ export default async function LenderHomePage() {
           .leftJoin(loansTable, eq(loansTable.id, ledgerTransactions.refId))
           .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "loan_fund")))
           .orderBy(desc(ledgerTransactions.createdAt), desc(ledgerTransactions.id))
-          .limit(20),
-        db
+          .limit(20)),
+        readSection("open loan count", db
           .select({ count: sql<number>`count(*)::int` })
           .from(loansTable)
-          .where(inArray(loansTable.status, ["requested", "approved"])),
+          .where(inArray(loansTable.status, ["requested", "approved"]))),
+        readSection("investment totals", getLenderDashboardMetrics(user.id, { throwOnError: true })),
       ])
-    : [[], null, [], []];
+    : [null, null, null, null, null];
 
-  const positions = positionRows.map(positionToRow);
-  const openLoanCount = openLoanCountRow?.count ?? 0;
-  const isKycVerified = profile?.kyc_status === "verified";
+  const positions = positionRows ?? [];
+  const p2pInvestments = fundingRows ?? [];
+  const openLoanCount = countRows?.[0]?.count ?? 0;
 
   // Repayment ledger references point to payments, while funding references point to loans.
   const repaidIds = p2pInvestments.flatMap((tx) => tx.status === "repaid" && tx.ref_id ? [tx.ref_id] : []);
   const repayments = db && repaidIds.length
-    ? await db
+    ? await readSection("repayment links", db
         .selectDistinctOn([loanRepayments.loanId], {
           loanId: loanRepayments.loanId,
           txRef: loanRepayments.txRef,
@@ -74,11 +93,17 @@ export default async function LenderHomePage() {
         ))
         .where(inArray(loanRepayments.loanId, repaidIds))
         .orderBy(loanRepayments.loanId, desc(loanRepayments.paidAt), desc(loanRepayments.id), desc(ledgerTransactions.id))
-        .limit(repaidIds.length)
+        .limit(repaidIds.length))
     : [];
-  const repayMap = new Map(repayments.map((r) => [r.loanId, r.txRef || metaString(r.metadata, "txHash")]));
-
-  const netEarnings = metrics.totalEarnings;
+  const repayMap = new Map((repayments ?? []).map((r) => [r.loanId, r.txRef || metaString(r.metadata, "txHash")]));
+  const unavailable = [
+    !metrics && "investment totals",
+    !positionRows && "pool deposits",
+    !profileRows && "verification status",
+    !fundingRows && "direct loans",
+    !countRows && "open loan count",
+    !repayments && "repayment links",
+  ].filter(Boolean);
 
   return (
     <WorkspaceFrame
@@ -86,12 +111,10 @@ export default async function LenderHomePage() {
       heading="Lending overview"
       description="Manage your positions, earnings and loan funding."
       email={user.email ?? null}
-      userName={String(
-        user.fullName ?? profile?.full_name ?? "",
-      )}
-      metrics={presentLenderMetrics(metrics)}
+      userName={user.fullName ?? ""}
+      metrics={metrics ? presentLenderMetrics(metrics) : []}
       headerWidget={
-        <WalletCard
+        metrics && <WalletCard
           address={walletAddress}
           available={0}
           inLoansOrPools={metrics.deployedCapital}
@@ -107,13 +130,19 @@ export default async function LenderHomePage() {
       links={lenderNavLinks}
     >
       <div className="workspace-stack">
+        {unavailable.length > 0 && (
+          <p role="status" className="workspace-card">
+            Temporarily unavailable: {unavailable.join(", ")}.{" "}
+            <a className="underline" href="/dashboard/lender">Retry</a>
+          </p>
+        )}
         <LendingActions
           openLoans={openLoanCount}
           positions={positions.length}
-          activePositions={metrics.activePositions}
-          deployed={formatCurrency(metrics.deployedCapital)}
-          earnings={formatCurrency(netEarnings)}
-          positive={netEarnings >= 0}
+          activePositions={metrics?.activePositions}
+          deployed={metrics ? formatCurrency(metrics.deployedCapital) : "Unavailable"}
+          earnings={metrics ? formatCurrency(metrics.totalEarnings) : "Unavailable"}
+          positive={metrics ? metrics.totalEarnings >= 0 : null}
         />
 
         <section className="workspace-grid workspace-grid--full">
@@ -162,7 +191,7 @@ export default async function LenderHomePage() {
                             fontSize: "0.82rem",
                           }}
                         >
-                          {String(pos.pool_id).slice(0, 8)}
+                          {String(pos.poolId).slice(0, 8)}
                         </td>
                         <td>
                           <span
@@ -184,11 +213,11 @@ export default async function LenderHomePage() {
                         </td>
                         <td>
                           <strong>
-                            {formatCurrency(Number(pos.principal_amount ?? 0))}
+                            {formatCurrency(Number(pos.principalAmount ?? 0))}
                           </strong>
                         </td>
                         <td style={{ color: "var(--accent)" }}>
-                          {formatCurrency(Number(pos.earned_interest ?? 0))}
+                            {formatCurrency(Number(pos.earnedInterest ?? 0))}
                         </td>
                       </tr>
                     ))}
@@ -255,8 +284,8 @@ export default async function LenderHomePage() {
                             ? "color-mix(in srgb, var(--fg-muted) 12%, transparent)"
                             : "color-mix(in srgb, var(--accent) 12%, transparent)";
 
-                      // Use repayment hash if it's repaid, otherwise fallback to funding hash
-                      const finalTxHash = repayMap.get(tx.ref_id ?? "") || fundTxHash;
+                      const repaymentHash = repayMap.get(tx.ref_id ?? "");
+                      const finalTxHash = repaymentHash || fundTxHash;
 
                       return (
                         <tr key={String(tx.id)}>
@@ -318,7 +347,7 @@ export default async function LenderHomePage() {
                                   whiteSpace: "nowrap",
                                 }}
                               >
-                                ✅ Verify {isRepaid ? "Repayment" : "Funding"} ↗
+                                ✅ Verify {repaymentHash ? "Repayment" : "Funding"} ↗
                               </a>
                             ) : (
                               <span
@@ -339,7 +368,7 @@ export default async function LenderHomePage() {
         </section>
 
         {/* ── KYC warning ─────────────────────────────────────────── */}
-        {!isKycVerified && (
+        {profileRows && profileRows[0]?.kycStatus !== "verified" && (
           <article
             className="workspace-card workspace-card--full"
             style={{

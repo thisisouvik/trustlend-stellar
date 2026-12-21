@@ -1,7 +1,10 @@
 #![no_std]
+
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, Address, BytesN, Env, String, Vec,
+    contract, contractimpl, contracttype, Address, BytesN, Env, String, Vec,
 };
+
+mod events;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -217,7 +220,8 @@ impl BorrowerReputationContract {
         let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_governance_admin(&env, &caller);
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Configure multi-sig admin set for pause/unpause.
@@ -293,8 +297,7 @@ impl BorrowerReputationContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, true);
-            env.events()
-                .publish((symbol_short!("rep"), symbol_short!("paused")), ());
+            events::Paused {}.publish(&env);
         }
     }
 
@@ -336,8 +339,7 @@ impl BorrowerReputationContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, false);
-            env.events()
-                .publish((symbol_short!("rep"), symbol_short!("unpaused")), ());
+            events::Unpaused {}.publish(&env);
         }
     }
 
@@ -571,8 +573,7 @@ impl BorrowerReputationContract {
         caller.require_auth();
         Self::assert_governance_admin(&env, &caller);
         env.storage().instance().set(&DataKey::Oracle, &oracle);
-        env.events()
-            .publish((symbol_short!("oracle"), symbol_short!("set")), oracle);
+        events::OracleSet { oracle }.publish(&env);
     }
 
     /// Read the currently authorized oracle address.
@@ -623,10 +624,7 @@ impl BorrowerReputationContract {
         };
         runtime::persistent(&env).set(&DataKey::OracleData(borrower.clone()), &data);
 
-        env.events().publish(
-            (symbol_short!("oracle"), symbol_short!("score")),
-            (borrower, credit_score, boost_bps),
-        );
+        events::OracleScore { borrower, credit_score, boost_bps }.publish(&env);
     }
 
     pub fn has_oracle_data(env: Env, borrower: Address) -> bool {
@@ -650,8 +648,7 @@ impl BorrowerReputationContract {
         env.storage()
             .instance()
             .set(&DataKey::ZkVerifier, &verifier);
-        env.events()
-            .publish((symbol_short!("zk_verif"), symbol_short!("set")), verifier);
+        events::VerifierSet { verifier }.publish(&env);
     }
 
     pub fn get_zk_verifier(env: Env) -> Address {
@@ -723,10 +720,7 @@ impl BorrowerReputationContract {
         runtime::persistent(&env).set(&key, &profile);
         Self::write_checkpoint(&env, &borrower, profile.reputation_score);
 
-        env.events().publish(
-            (symbol_short!("zk_tier"), symbol_short!("upgrade")),
-            (borrower, target_tier, nullifier),
-        );
+        events::ZkTierUpgraded { borrower, target_tier, nullifier }.publish(&env);
     }
 
     // ── Mutations (admin-only for MVP) ────────────────────────────────────────
@@ -773,10 +767,7 @@ impl BorrowerReputationContract {
         runtime::persistent(&env).set(&key, &profile);
         Self::write_checkpoint(&env, &borrower, new_score);
 
-        env.events().publish(
-            (symbol_short!("rep"), symbol_short!("event")),
-            (borrower, event, delta, new_score),
-        );
+        events::ReputationUpdated { borrower, event, delta, new_score }.publish(&env);
     }
 
     /// Update cumulative borrowed/repaid amounts.
@@ -800,10 +791,7 @@ impl BorrowerReputationContract {
         profile.total_repaid += repaid_delta;
         runtime::persistent(&env).set(&key, &profile);
 
-        env.events().publish(
-            (symbol_short!("rep"), symbol_short!("totals")),
-            (borrower, borrowed_delta, repaid_delta),
-        );
+        events::TotalsUpdated { borrower, borrowed_delta, repaid_delta }.publish(&env);
     }
 
     /// Freeze an account (admin only).
@@ -825,10 +813,7 @@ impl BorrowerReputationContract {
         runtime::persistent(&env).set(&key, &profile);
         Self::write_checkpoint(&env, &borrower, 0);
 
-        env.events().publish(
-            (symbol_short!("rep"), symbol_short!("freeze")),
-            (borrower, true),
-        );
+        events::FreezeChanged { borrower, frozen: true }.publish(&env);
     }
 
     /// Unfreeze an account (admin only).
@@ -846,10 +831,7 @@ impl BorrowerReputationContract {
         profile.freeze_reason = String::from_str(&env, "");
         runtime::persistent(&env).set(&key, &profile);
 
-        env.events().publish(
-            (symbol_short!("rep"), symbol_short!("freeze")),
-            (borrower, false),
-        );
+        events::FreezeChanged { borrower, frozen: false }.publish(&env);
     }
 
     pub fn is_frozen(env: Env, borrower: Address) -> bool {

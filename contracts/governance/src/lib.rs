@@ -11,9 +11,11 @@
 //! *vote only*.
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, vec, Address, BytesN, Env, IntoVal, Symbol,
+    contract, contractimpl, contracttype, vec, Address, BytesN, Env, IntoVal, Symbol,
     Val, Vec,
 };
+
+mod events;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -150,7 +152,8 @@ impl GovernanceContract {
         if caller != config.admin {
             panic!("Unauthorised caller");
         }
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     pub fn get_config(env: Env) -> GovConfig {
@@ -224,10 +227,7 @@ impl GovernanceContract {
         runtime::persistent(&env).set(&DataKey::Proposal(id), &proposal);
         env.storage().instance().set(&DataKey::ProposalCount, &id);
 
-        env.events().publish(
-            (symbol_short!("gov"), symbol_short!("propose")),
-            (id, new_fee_bps),
-        );
+        events::ProposalCreated { id, new_fee_bps }.publish(&env);
         id
     }
 
@@ -267,10 +267,7 @@ impl GovernanceContract {
         runtime::persistent(&env).set(&vote_key, &true);
         runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
-        env.events().publish(
-            (symbol_short!("gov"), symbol_short!("vote")),
-            (proposal_id, voter, support, power),
-        );
+        events::VoteCast { proposal_id, voter, support, power }.publish(&env);
     }
 
     // ── Finalization & execution ────────────────────────────────────────────────
@@ -301,10 +298,7 @@ impl GovernanceContract {
         };
         runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
-        env.events().publish(
-            (symbol_short!("gov"), symbol_short!("final")),
-            (proposal_id, proposal.status.clone()),
-        );
+        events::ProposalFinalized { proposal_id, status: proposal.status.clone() }.publish(&env);
         proposal.status
     }
 
@@ -342,10 +336,7 @@ impl GovernanceContract {
         proposal.status = ProposalStatus::Executed;
         runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
-        env.events().publish(
-            (symbol_short!("gov"), symbol_short!("execute")),
-            (proposal_id, proposal.new_value),
-        );
+        events::ProposalExecuted { proposal_id, new_value: proposal.new_value }.publish(&env);
     }
 
     // ── Queries ──────────────────────────────────────────────────────────────────

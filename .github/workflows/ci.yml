@@ -58,7 +58,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32v1-none
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
@@ -67,11 +67,22 @@ jobs:
 
       - name: Run Tests
         working-directory: ./contracts
-        run: cargo test
+        run: cargo test --workspace --locked
+
+      - name: Test Mock Contracts
+        working-directory: ./contracts/mocks
+        run: cargo test --workspace --locked
+
+      - name: Install Stellar CLI
+        uses: stellar/stellar-cli@91ab0ef30cfe5c01264433970f496d54fac70b7a # v30.1.0
+        with:
+          version: v30.1.0
 
       - name: Compile Contracts (Dry Run)
         working-directory: ./contracts
-        run: cargo build --target wasm32-unknown-unknown --release
+        run: |
+          stellar contract build --locked --optimize=false
+          stellar contract build --manifest-path mocks/Cargo.toml --locked --optimize=false
 
   build-frontend:
     name: Build Next.js Application

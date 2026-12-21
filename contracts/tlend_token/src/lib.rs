@@ -8,10 +8,10 @@
 //! transfer/allowance/burn interface.
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short,
-    token::{self, StellarAssetInterface, TokenInterface},
-    Address, BytesN, Env, String,
+    contract, contractimpl, contracttype, token, Address, BytesN, Env, MuxedAddress, String,
 };
+
+mod events;
 
 #[cfg(test)]
 mod test;
@@ -80,7 +80,8 @@ impl TlendTokenContract {
         if caller != admin {
             panic!("Unauthorised caller");
         }
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     pub fn total_supply(env: Env) -> i128 {
@@ -204,10 +205,7 @@ impl token::TokenInterface for TlendTokenContract {
         Self::check_non_negative_amount(amount);
 
         Self::write_allowance(&env, &from, &spender, amount, expiration_ledger);
-        env.events().publish(
-            (symbol_short!("approve"), from, spender),
-            (amount, expiration_ledger),
-        );
+        events::Approval { from, spender, amount, expiration_ledger }.publish(&env);
     }
 
     fn balance(env: Env, id: Address) -> i128 {
@@ -215,7 +213,9 @@ impl token::TokenInterface for TlendTokenContract {
         Self::read_balance(&env, &id)
     }
 
-    fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+    fn transfer(env: Env, from: Address, to: MuxedAddress, amount: i128) {
+        let to_muxed_id = to.id();
+        let to = to.address();
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         from.require_auth();
@@ -225,8 +225,11 @@ impl token::TokenInterface for TlendTokenContract {
 
         Self::spend_balance(&env, &from, amount);
         Self::receive_balance(&env, &to, amount);
-        env.events()
-            .publish((symbol_short!("transfer"), from, to), amount);
+        if let Some(to_muxed_id) = to_muxed_id {
+            events::MuxedTransfer { from, to, amount, to_muxed_id }.publish(&env);
+        } else {
+            events::Transfer { from, to, amount }.publish(&env);
+        }
     }
 
     fn transfer_from(env: Env, spender: Address, from: Address, to: Address, amount: i128) {
@@ -240,8 +243,7 @@ impl token::TokenInterface for TlendTokenContract {
         Self::spend_allowance(&env, &from, &spender, amount);
         Self::spend_balance(&env, &from, amount);
         Self::receive_balance(&env, &to, amount);
-        env.events()
-            .publish((symbol_short!("transfer"), from, to), amount);
+        events::Transfer { from, to, amount }.publish(&env);
     }
 
     fn burn(env: Env, from: Address, amount: i128) {
@@ -256,7 +258,7 @@ impl token::TokenInterface for TlendTokenContract {
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &(supply - amount));
-        env.events().publish((symbol_short!("burn"), from), amount);
+        events::Burn { from, amount }.publish(&env);
     }
 
     fn burn_from(env: Env, spender: Address, from: Address, amount: i128) {
@@ -272,7 +274,7 @@ impl token::TokenInterface for TlendTokenContract {
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &(supply - amount));
-        env.events().publish((symbol_short!("burn"), from), amount);
+        events::Burn { from, amount }.publish(&env);
     }
 
     fn decimals(env: Env) -> u32 {
@@ -303,41 +305,39 @@ impl token::TokenInterface for TlendTokenContract {
 // ─── Admin (Stellar Asset) interface ─────────────────────────────────────────
 
 #[contractimpl]
-impl token::StellarAssetInterface for TlendTokenContract {
-    fn set_admin(env: Env, new_admin: Address) {
+impl TlendTokenContract {
+    pub fn set_admin(env: Env, new_admin: Address) {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
         admin.require_auth();
 
         env.storage().instance().set(&DataKey::Admin, &new_admin);
-        env.events()
-            .publish((symbol_short!("set_admin"), admin), new_admin);
+        events::AdminSet { admin, new_admin }.publish(&env);
     }
 
-    fn admin(env: Env) -> Address {
+    pub fn admin(env: Env) -> Address {
         runtime::extend_instance(&env);
         Self::read_admin(&env)
     }
 
-    fn set_authorized(env: Env, id: Address, authorize: bool) {
+    pub fn set_authorized(env: Env, id: Address, authorize: bool) {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
         admin.require_auth();
 
         runtime::persistent(&env).set(&DataKey::Authorized(id.clone()), &authorize);
-        env.events()
-            .publish((symbol_short!("set_auth"), id), authorize);
+        events::AuthorizationSet { id, authorize }.publish(&env);
     }
 
-    fn authorized(env: Env, id: Address) -> bool {
+    pub fn authorized(env: Env, id: Address) -> bool {
         runtime::extend_instance(&env);
         runtime::persistent(&env).get(&DataKey::Authorized(id))
             .unwrap_or(true)
     }
 
-    fn mint(env: Env, to: Address, amount: i128) {
+    pub fn mint(env: Env, to: Address, amount: i128) {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
@@ -355,11 +355,10 @@ impl token::StellarAssetInterface for TlendTokenContract {
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &new_supply);
-        env.events()
-            .publish((symbol_short!("mint"), admin, to), amount);
+        events::Mint { admin, to, amount }.publish(&env);
     }
 
-    fn clawback(env: Env, from: Address, amount: i128) {
+    pub fn clawback(env: Env, from: Address, amount: i128) {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         let admin = Self::read_admin(&env);
@@ -371,7 +370,6 @@ impl token::StellarAssetInterface for TlendTokenContract {
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &(supply - amount));
-        env.events()
-            .publish((symbol_short!("clawback"), admin, from), amount);
+        events::Clawback { admin, from, amount }.publish(&env);
     }
 }

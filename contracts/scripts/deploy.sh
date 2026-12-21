@@ -20,8 +20,8 @@
 # Prerequisites:
 #   1. Rust + wasm32 target:
 #        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-#        rustup target add wasm32-unknown-unknown
-#   2. Stellar CLI ≥ 22:
+#        rustup target add wasm32v1-none
+#   2. Stellar CLI ≥ 30:
 #        cargo install --locked stellar-cli --features opt
 #   3. Run:  stellar keys generate trustlend-admin --global
 #            stellar keys use trustlend-admin

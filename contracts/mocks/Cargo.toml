@@ -3,4 +3,7 @@ members = ["mock_oracle"]
 resolver = "2"
 
 [workspace.dependencies]
-soroban-sdk = "22.0.4"
+soroban-sdk = "30.0.0"
+
+[profile.release]
+overflow-checks = true

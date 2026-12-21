@@ -1,74 +1,74 @@
 #!/usr/bin/env bash
+# Usage: ./scripts/upgrade_contract.sh <CONTRACT_CRATE> <CONTRACT_ID_OR_ENV_VAR> <ADMIN_SOURCE>
 
-# Upgrade Script for TrustLend Soroban Smart Contracts
-# Usage: ./upgrade_contract.sh <CONTRACT_CRATE> <CONTRACT_ID_ENV_VAR> <ADMIN_SECRET_KEY>
-# Example: ./upgrade_contract.sh lending LENDING_CONTRACT_ID SABC...
+set -euo pipefail
 
-set -e
+if [[ $# -ne 3 ]]; then
+    echo "Usage: $0 <CONTRACT_CRATE> <CONTRACT_ID_OR_ENV_VAR> <ADMIN_SOURCE>" >&2
+    exit 1
+fi
 
-CRATE=$1
+CRATE=${1//-/_}
 CONTRACT_ID_VAR=$2
-SECRET_KEY=$3
+ADMIN_SOURCE=$3
 NETWORK="${NETWORK:-testnet}"
-
-if [ -z "$CRATE" ] || [ -z "$CONTRACT_ID_VAR" ] || [ -z "$SECRET_KEY" ]; then
-    echo "Usage: ./scripts/upgrade_contract.sh <CRATE_NAME> <CONTRACT_ID_ENV_VAR> <ADMIN_SECRET_KEY>"
-    exit 1
-fi
-
-# 1. Compile the contract
-echo "[1/4] Compiling $CRATE..."
-cd contracts
-cargo build --target wasm32-unknown-unknown --release -p "$CRATE"
-cd ..
-
-WASM_PATH="contracts/target/wasm32-unknown-unknown/release/${CRATE}.wasm"
-
-# 2. Optimize the WASM
-echo "[2/4] Optimizing $WASM_PATH..."
-soroban contract optimize --wasm "$WASM_PATH"
-OPT_WASM_PATH="contracts/target/wasm32-unknown-unknown/release/${CRATE}.optimized.wasm"
-
-# 3. Install the new WASM on-chain to get its hash
-echo "[3/4] Installing WASM to network ($NETWORK)..."
-WASM_HASH=$(soroban contract install \
-    --wasm "$OPT_WASM_PATH" \
-    --source "$SECRET_KEY" \
-    --network "$NETWORK")
-
-echo "WASM Hash: $WASM_HASH"
-
-# 4. Invoke the \`upgrade\` function on the existing contract
-echo "[4/4] Invoking upgrade on contract ID..."
-# Note: we need the actual contract ID string. If passed as an env var name, evaluate it
-# or assume it's just the contract ID string if it starts with C.
-if [[ $CONTRACT_ID_VAR == C* ]]; then
-    CONTRACT_ID=$CONTRACT_ID_VAR
-else
-    CONTRACT_ID=${!CONTRACT_ID_VAR}
-fi
-
-if [ -z "$CONTRACT_ID" ]; then
-    echo "Error: Could not determine Contract ID for $CONTRACT_ID_VAR"
-    exit 1
-fi
-
-# The caller argument is the admin account, so we need to get the pubkey of the secret key
-# Soroban CLI automatically handles the caller argument if it matches the invoker source
-# We pass the wasm hash as an argument to the \`upgrade\` function.
+CONTRACTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../contracts" && pwd)"
 
 if [[ "$CRATE" == "multisig_admin" ]]; then
-    echo "Upgrading multisig_admin via self-proposal is not directly supported by this script."
+    echo "Upgrade multisig_admin through an approved self-upgrade proposal." >&2
     exit 1
 fi
 
-soroban contract invoke \
+if [[ ! "$CRATE" =~ ^[a-z][a-z_0-9]*$ || ! -f "$CONTRACTS_DIR/$CRATE/Cargo.toml" ]]; then
+    echo "Unknown contract crate: $1" >&2
+    exit 1
+fi
+
+if [[ "$CONTRACT_ID_VAR" =~ ^C[A-Z2-7]{55}$ ]]; then
+    CONTRACT_ID=$CONTRACT_ID_VAR
+elif [[ "$CONTRACT_ID_VAR" =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]]; then
+    CONTRACT_ID=${!CONTRACT_ID_VAR:-}
+else
+    CONTRACT_ID=
+fi
+
+if [[ -z "$CONTRACT_ID" ]]; then
+    echo "Could not determine the contract ID for $CONTRACT_ID_VAR." >&2
+    exit 1
+fi
+
+if ! command -v stellar >/dev/null; then
+    echo "Stellar CLI 30 or newer is required." >&2
+    exit 1
+fi
+VERSION=$(stellar --version)
+if [[ ! "$VERSION" =~ ^stellar[[:space:]]+([0-9]+)\. ]] || (( BASH_REMATCH[1] < 30 )); then
+    echo "Stellar CLI 30 or newer is required." >&2
+    exit 1
+fi
+
+WASM_DIR=$(mktemp -d)
+trap 'rm -r -- "$WASM_DIR"' EXIT
+
+echo "Building optimized $CRATE Wasm for wasm32v1-none..."
+(
+    cd "$CONTRACTS_DIR"
+    stellar contract build --manifest-path "$CRATE/Cargo.toml" --locked --optimize --out-dir "$WASM_DIR"
+)
+
+ADMIN_ADDRESS=$(stellar keys address "$ADMIN_SOURCE")
+WASM_HASH=$(stellar contract upload \
+    --wasm "$WASM_DIR/$CRATE.wasm" \
+    --source "$ADMIN_SOURCE" \
+    --network "$NETWORK")
+
+stellar contract invoke \
     --id "$CONTRACT_ID" \
-    --source "$SECRET_KEY" \
+    --source "$ADMIN_SOURCE" \
     --network "$NETWORK" \
     -- \
     upgrade \
-    --caller "$(soroban keys address "$SECRET_KEY" || echo "$SECRET_KEY")" \
+    --caller "$ADMIN_ADDRESS" \
     --new_wasm_hash "$WASM_HASH"
 
-echo "✅ Contract $CRATE successfully upgraded to $WASM_HASH!"
+echo "Upgraded $CRATE to Wasm $WASM_HASH on $NETWORK."

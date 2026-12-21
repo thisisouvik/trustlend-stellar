@@ -1,7 +1,10 @@
 #![no_std]
+
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, token, Address, BytesN, Env, Vec,
+    contract, contractimpl, contracttype, token, Address, BytesN, Env, Vec,
 };
+
+mod events;
 
 const MAX_HOLD_TIMEOUT_SECS: u64 = 86_400;
 
@@ -94,7 +97,8 @@ impl EscrowContract {
         let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Configure multi-sig admin set for pause/unpause.
@@ -162,10 +166,7 @@ impl EscrowContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, true);
-            env.events().publish(
-                (symbol_short!("escrow"), symbol_short!("paused")),
-                (),
-            );
+            events::Paused {}.publish(&env);
         }
     }
 
@@ -207,10 +208,7 @@ impl EscrowContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, false);
-            env.events().publish(
-                (symbol_short!("escrow"), symbol_short!("unpaused")),
-                (),
-            );
+            events::Unpaused {}.publish(&env);
         }
     }
 
@@ -276,10 +274,7 @@ impl EscrowContract {
                 .remove(&DataKey::AllowedToken(token.clone()));
         }
 
-        env.events().publish(
-            (symbol_short!("escrow"), symbol_short!("token")),
-            (token, allowed),
-        );
+        events::TokenUpdated { token, allowed }.publish(&env);
     }
 
     pub fn is_token_allowed(env: Env, token: Address) -> bool {
@@ -329,7 +324,7 @@ impl EscrowContract {
         // Take custody before recording anything.
         token::Client::new(&env, &token).transfer(
             &lender,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &amount,
         );
         Self::add_total_held(&env, &token, amount);
@@ -359,10 +354,7 @@ impl EscrowContract {
             .instance()
             .set(&DataKey::EscrowCount, &new_id);
 
-        env.events().publish(
-            (symbol_short!("escrow"), symbol_short!("deposit")),
-            (lender, loan_id, amount),
-        );
+        events::Deposit { lender, loan_id, amount }.publish(&env);
 
         new_id
     }
@@ -405,10 +397,7 @@ impl EscrowContract {
             &hold.amount,
         );
 
-        env.events().publish(
-            (symbol_short!("escrow"), symbol_short!("withdraw")),
-            (lender, hold.loan_id, hold.amount),
-        );
+        events::Withdraw { lender, loan_id: hold.loan_id, amount: hold.amount }.publish(&env);
     }
 
     /// Release the held tokens to the borrower once the revocation window
@@ -441,10 +430,13 @@ impl EscrowContract {
             &hold.amount,
         );
 
-        env.events().publish(
-            (symbol_short!("escrow"), symbol_short!("transfer")),
-            (escrow_id, hold.loan_id, hold.borrower, hold.amount),
-        );
+        events::Disbursed {
+            escrow_id,
+            loan_id: hold.loan_id,
+            borrower: hold.borrower,
+            amount: hold.amount,
+        }
+        .publish(&env);
     }
 
     /// Refund a lender's still-held escrow after the maximum hold timeout.
@@ -476,10 +468,7 @@ impl EscrowContract {
             &lender,
             &hold.amount,
         );
-        env.events().publish(
-            (symbol_short!("escrow"), symbol_short!("withdraw")),
-            (lender, hold.loan_id, hold.amount),
-        );
+        events::Withdraw { lender, loan_id: hold.loan_id, amount: hold.amount }.publish(&env);
     }
 
     /// Get escrow hold details.

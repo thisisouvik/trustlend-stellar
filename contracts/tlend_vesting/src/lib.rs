@@ -15,7 +15,9 @@
 //! not yet vested (e.g. a team member who leaves early); anything already
 //! vested remains claimable by the beneficiary.
 
-use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, token, Address, BytesN, Env};
+use soroban_sdk::{contract, contractimpl, contracttype, token, Address, BytesN, Env};
+
+mod events;
 
 #[cfg(test)]
 mod test;
@@ -93,7 +95,8 @@ impl TlendVestingContract {
         if caller != admin {
             panic!("Unauthorised caller");
         }
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Create a vesting schedule for `beneficiary`, pulling `total_amount`
@@ -129,7 +132,7 @@ impl TlendVestingContract {
         let token_addr = Self::get_token(env.clone());
         token::Client::new(&env, &token_addr).transfer(
             &admin,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &total_amount,
         );
 
@@ -146,10 +149,13 @@ impl TlendVestingContract {
         };
         runtime::persistent(&env).set(&DataKey::Schedule(beneficiary.clone()), &schedule);
 
-        env.events().publish(
-            (symbol_short!("vesting"), symbol_short!("create")),
-            (beneficiary, total_amount, terms.start_time, terms.duration_secs),
-        );
+        events::ScheduleCreated {
+            beneficiary,
+            total_amount,
+            start_time: terms.start_time,
+            duration_secs: terms.duration_secs,
+        }
+        .publish(&env);
     }
 
     /// Claim whatever has vested and not yet been claimed.
@@ -175,10 +181,7 @@ impl TlendVestingContract {
             &claimable,
         );
 
-        env.events().publish(
-            (symbol_short!("vesting"), symbol_short!("claim")),
-            (beneficiary, claimable),
-        );
+        events::Claimed { beneficiary, claimable }.publish(&env);
         claimable
     }
 
@@ -215,10 +218,7 @@ impl TlendVestingContract {
             );
         }
 
-        env.events().publish(
-            (symbol_short!("vesting"), symbol_short!("revoke")),
-            (beneficiary, unvested),
-        );
+        events::Revoked { beneficiary, unvested }.publish(&env);
         unvested
     }
 

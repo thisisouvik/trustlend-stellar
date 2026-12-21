@@ -1,8 +1,11 @@
 #![no_std]
+
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, xdr::ToXdr, Address, Bytes, BytesN, Env,
+    contract, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env,
     String,
 };
+
+mod events;
 
 /// Version of the `ZkProofStatement` layout providers sign. Bump it whenever
 /// the statement changes so old signatures can never verify against a new
@@ -122,10 +125,7 @@ impl ZkCreditVerifierContract {
         let key = DataKey::ProviderKey(provider_id.clone());
         env.storage().instance().set(&key, &public_key_hash);
 
-        env.events().publish(
-            (symbol_short!("zk_prov"), symbol_short!("register")),
-            (provider_id, public_key_hash),
-        );
+        events::ProviderRegistered { provider_id, public_key_hash }.publish(&env);
     }
 
     /// Check if a ZK provider is registered.
@@ -233,15 +233,13 @@ impl ZkCreditVerifierContract {
             .set(&DataKey::TotalVerifications, &(count + 1));
 
         // 9. Publish event
-        env.events().publish(
-            (symbol_short!("zk_proof"), symbol_short!("verified")),
-            (
-                borrower,
-                proof.provider_id,
-                proof.min_score_threshold,
-                proof.target_tier,
-            ),
-        );
+        events::ProofVerified {
+            borrower,
+            provider_id: proof.provider_id,
+            min_score_threshold: proof.min_score_threshold,
+            target_tier: proof.target_tier,
+        }
+        .publish(&env);
 
         record
     }

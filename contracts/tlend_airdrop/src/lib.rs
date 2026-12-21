@@ -17,8 +17,10 @@
 //! deadline has been set), so eligible claimants always keep their window.
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, token, Address, Bytes, BytesN, Env, Vec,
+    contract, contractimpl, contracttype, token, Address, Bytes, BytesN, Env, Vec,
 };
+
+mod events;
 
 #[cfg(test)]
 mod test;
@@ -67,7 +69,8 @@ impl TlendAirdropContract {
         if caller != admin {
             panic!("Unauthorised caller");
         }
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Replace the eligibility commitment (e.g. to open a new airdrop round).
@@ -95,7 +98,7 @@ impl TlendAirdropContract {
         let token_addr = Self::get_token(env.clone());
         token::Client::new(&env, &token_addr).transfer(
             &admin,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &amount,
         );
     }
@@ -136,10 +139,7 @@ impl TlendAirdropContract {
             &amount,
         );
 
-        env.events().publish(
-            (symbol_short!("airdrop"), symbol_short!("claim")),
-            (claimant, amount),
-        );
+        events::Claimed { claimant, amount }.publish(&env);
     }
 
     // ── Unclaimed token recovery (Issue #422) ────────────────────────────────
@@ -179,10 +179,7 @@ impl TlendAirdropContract {
         }
         env.storage().instance().set(&DataKey::ClaimDeadline, &deadline);
 
-        env.events().publish(
-            (symbol_short!("airdrop"), symbol_short!("deadline")),
-            deadline,
-        );
+        events::DeadlineSet { deadline }.publish(&env);
     }
 
     /// Recover `amount` unclaimed TLEND to `to` (e.g. the treasury) once the
@@ -210,10 +207,7 @@ impl TlendAirdropContract {
         }
         token_client.transfer(&contract, &to, &amount);
 
-        env.events().publish(
-            (symbol_short!("airdrop"), symbol_short!("sweep")),
-            (caller, to, amount),
-        );
+        events::TokensSwept { caller, to, amount }.publish(&env);
     }
 
     // ── Queries ──────────────────────────────────────────────────────────────

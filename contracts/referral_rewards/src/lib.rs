@@ -22,9 +22,11 @@
 //!   drained reward pool can never block a borrower's loan from activating.
 
 use soroban_sdk::{
-    contract, contractclient, contractimpl, contracttype, symbol_short, token, Address, BytesN,
+    contract, contractclient, contractimpl, contracttype, token, Address, BytesN,
     Env, Vec,
 };
+
+mod events;
 
 #[cfg(test)]
 mod test;
@@ -132,7 +134,8 @@ impl ReferralRewardsContract {
         let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_governance_admin(&env, &caller);
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Configure multi-sig admin set for pause/unpause.
@@ -234,8 +237,7 @@ impl ReferralRewardsContract {
         if new_count >= threshold {
             env.storage().instance().set(&DataKey::IsPaused, &true);
             Self::close_signer_round(&env, true);
-            env.events()
-                .publish((symbol_short!("referral"), symbol_short!("paused")), ());
+            events::Paused {}.publish(&env);
         }
     }
 
@@ -275,8 +277,7 @@ impl ReferralRewardsContract {
         if new_count >= threshold {
             env.storage().instance().set(&DataKey::IsPaused, &false);
             Self::close_signer_round(&env, false);
-            env.events()
-                .publish((symbol_short!("referral"), symbol_short!("unpaused")), ());
+            events::Unpaused {}.publish(&env);
         }
     }
 
@@ -399,8 +400,7 @@ impl ReferralRewardsContract {
         Self::assert_not_paused(&env);
         Self::validate_config(&config);
         env.storage().instance().set(&DataKey::Config, &config);
-        env.events()
-            .publish((symbol_short!("referral"), symbol_short!("config")), ());
+        events::ConfigUpdated {}.publish(&env);
     }
 
     pub fn set_reward_token(env: Env, admin: Address, reward_token: Address) {
@@ -412,10 +412,7 @@ impl ReferralRewardsContract {
         env.storage()
             .instance()
             .set(&DataKey::RewardToken, &reward_token);
-        env.events().publish(
-            (symbol_short!("referral"), symbol_short!("token")),
-            reward_token,
-        );
+        events::TokenSet { reward_token }.publish(&env);
     }
 
     pub fn set_lending_contract(env: Env, admin: Address, lending_contract: Address) {
@@ -427,10 +424,7 @@ impl ReferralRewardsContract {
         env.storage()
             .instance()
             .set(&DataKey::LendingContract, &lending_contract);
-        env.events().publish(
-            (symbol_short!("referral"), symbol_short!("lending")),
-            lending_contract,
-        );
+        events::LendingSet { lending_contract }.publish(&env);
     }
 
     /// Withdraw unspent reward tokens (e.g. when winding the programme down).
@@ -459,10 +453,7 @@ impl ReferralRewardsContract {
             panic!("Insufficient reward balance");
         }
         token_client.transfer(&contract_addr, &to, &amount);
-        env.events().publish(
-            (symbol_short!("referral"), symbol_short!("withdraw")),
-            (to, amount),
-        );
+        events::ReserveWithdrawn { to, amount }.publish(&env);
     }
 
     // ── Registration ────────────────────────────────────────────────────────
@@ -502,10 +493,7 @@ impl ReferralRewardsContract {
             .instance()
             .set(&DataKey::TotalReferralsRegistered, &(total + 1));
 
-        env.events().publish(
-            (symbol_short!("referral"), symbol_short!("register")),
-            (referee, referrer),
-        );
+        events::ReferralRegistered { referee, referrer }.publish(&env);
     }
 
     // ── Payout ──────────────────────────────────────────────────────────────
@@ -617,10 +605,7 @@ impl ReferralRewardsContract {
             .instance()
             .set(&DataKey::TotalBonusesPaid, &(total + payout));
 
-        env.events().publish(
-            (symbol_short!("referral"), symbol_short!("bonus")),
-            (referrer.clone(), referee, payout),
-        );
+        events::BonusPaid { referrer: referrer.clone(), referee, payout }.publish(&env);
 
         token_client.transfer(&contract_addr, &referrer, &payout);
 

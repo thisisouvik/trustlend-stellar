@@ -1,5 +1,8 @@
 #![no_std]
-use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, token, Address, Env, Vec, BytesN};
+
+use soroban_sdk::{contract, contractimpl, contracttype, token, Address, Env, Vec, BytesN};
+
+mod events;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -99,7 +102,8 @@ impl DefaultManagementContract {
         let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_governance_admin(&env, &caller);
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Configure multi-sig admin set for pause/unpause.
@@ -167,10 +171,7 @@ impl DefaultManagementContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, true);
-            env.events().publish(
-                (symbol_short!("defmgmt"), symbol_short!("paused")),
-                (),
-            );
+            events::Paused {}.publish(&env);
         }
     }
 
@@ -212,10 +213,7 @@ impl DefaultManagementContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, false);
-            env.events().publish(
-                (symbol_short!("defmgmt"), symbol_short!("unpaused")),
-                (),
-            );
+            events::Unpaused {}.publish(&env);
         }
     }
 
@@ -363,7 +361,7 @@ impl DefaultManagementContract {
             .expect("Insurance balance overflow");
         token::Client::new(&env, &Self::get_insurance_token(env.clone())).transfer(
             &caller,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &amount,
         );
         runtime::persistent(&env).set(&DataKey::InsuranceBalance, &new_balance);

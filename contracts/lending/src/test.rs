@@ -1169,7 +1169,7 @@ fn test_pause_unpause_events_emitted() {
     client.pause(&signer1);
 
     let events = env.events().all();
-    assert!(!events.is_empty());
+    assert!(!events.filter_by_contract(&contract_id).events().is_empty());
 }
 
 // ─── Interest rate model tests ────────────────────────────────────────────────

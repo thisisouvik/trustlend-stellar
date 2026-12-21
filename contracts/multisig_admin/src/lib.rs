@@ -18,9 +18,11 @@
 
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
-    contract, contractimpl, contracttype, symbol_short, vec, Address, BytesN, Env, IntoVal, Symbol,
+    contract, contractimpl, contracttype, vec, Address, BytesN, Env, IntoVal, Symbol,
     Val, Vec,
 };
+
+mod events;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -139,7 +141,8 @@ impl MultiSigAdminContract {
         runtime::extend_instance(&env);
         let _guard = runtime::lock(&env);
         env.current_contract_address().require_auth();
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     // ── Reads ────────────────────────────────────────────────────────────────────
@@ -212,8 +215,7 @@ impl MultiSigAdminContract {
         runtime::persistent(&env).set(&DataKey::Proposal(id), &proposal);
         env.storage().instance().set(&DataKey::ProposalCount, &id);
 
-        env.events()
-            .publish((symbol_short!("msig"), symbol_short!("propose")), id);
+        events::ProposalCreated { id }.publish(&env);
         id
     }
 
@@ -235,10 +237,7 @@ impl MultiSigAdminContract {
         proposal.approvals.push_back(signer.clone());
         runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
-        env.events().publish(
-            (symbol_short!("msig"), symbol_short!("approve")),
-            (proposal_id, signer),
-        );
+        events::ProposalApproved { proposal_id, signer }.publish(&env);
     }
 
     /// Let a signer withdraw their approval before execution.
@@ -304,8 +303,7 @@ impl MultiSigAdminContract {
         proposal.status = ProposalStatus::Executed;
         runtime::persistent(&env).set(&DataKey::Proposal(proposal_id), &proposal);
 
-        env.events()
-            .publish((symbol_short!("msig"), symbol_short!("exec")), proposal_id);
+        events::ProposalExecuted { proposal_id }.publish(&env);
     }
 
     // ── Dispatch: typed cross-contract calls ────────────────────────────────────────

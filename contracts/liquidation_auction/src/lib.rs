@@ -1,6 +1,8 @@
 #![no_std]
 #![allow(clippy::too_many_arguments)]
-use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, token, Address, Env};
+use soroban_sdk::{contract, contractimpl, contracttype, token, Address, Env};
+
+mod events;
 
 #[contracttype]
 #[derive(Clone, Eq, PartialEq)]
@@ -127,7 +129,7 @@ impl LiquidationAuctionContract {
         // Take custody of the collateral being sold.
         token::Client::new(&env, &assets.collateral_token).transfer(
             &caller,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &collateral_amount,
         );
 
@@ -155,10 +157,12 @@ impl LiquidationAuctionContract {
         };
 
         runtime::persistent(&env).set(&DataKey::Auction(loan_id), &auction);
-        env.events().publish(
-            (symbol_short!("auction"), symbol_short!("start")),
-            (loan_id, auction.start_price, auction.expires_at),
-        );
+        events::AuctionStarted {
+            loan_id,
+            start_price: auction.start_price,
+            expires_at: auction.expires_at,
+        }
+        .publish(&env);
 
         auction
     }
@@ -250,10 +254,14 @@ impl LiquidationAuctionContract {
             &auction.collateral_amount,
         );
 
-        env.events().publish(
-            (symbol_short!("auction"), symbol_short!("bid")),
-            (loan_id, bidder, settlement.recovered_amount, settlement.surplus_amount, settlement.bad_debt),
-        );
+        events::AuctionSettled {
+            loan_id,
+            bidder,
+            recovered_amount: settlement.recovered_amount,
+            surplus_amount: settlement.surplus_amount,
+            bad_debt: settlement.bad_debt,
+        }
+        .publish(&env);
 
         settlement
     }
@@ -291,10 +299,12 @@ impl LiquidationAuctionContract {
             &auction.collateral_amount,
         );
 
-        env.events().publish(
-            (symbol_short!("auction"), symbol_short!("expire")),
-            (loan_id, auction.collateral_amount, settlement.bad_debt),
-        );
+        events::AuctionExpired {
+            loan_id,
+            collateral_amount: auction.collateral_amount,
+            bad_debt: settlement.bad_debt,
+        }
+        .publish(&env);
 
         settlement
     }

@@ -6,6 +6,8 @@ use soroban_sdk::{
     BytesN, Env, IntoVal, Symbol, Val, Vec, U256,
 };
 
+mod events;
+
 struct LoyaltyClient(Address);
 impl LoyaltyClient {
     fn new(_env: &Env, address: &Address) -> Self {
@@ -402,7 +404,8 @@ impl LendingContract {
         let _guard = runtime::ReentrancyGuard::acquire(&env, DataKey::ReentrancyLock);
         caller.require_auth();
         Self::assert_governance_admin(&env, &caller);
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Configure multi-sig admin set for pause/unpause.
@@ -485,8 +488,7 @@ impl LendingContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, true);
-            env.events()
-                .publish((symbol_short!("lending"), symbol_short!("paused")), ());
+            events::Paused {}.publish(&env);
         }
     }
 
@@ -529,8 +531,7 @@ impl LendingContract {
             // Clear this round's approvals so the same signers can act again
             // in the next cycle (issue #354).
             Self::close_signer_round(&env, false);
-            env.events()
-                .publish((symbol_short!("lending"), symbol_short!("unpaused")), ());
+            events::Unpaused {}.publish(&env);
         }
     }
 
@@ -603,10 +604,7 @@ impl LendingContract {
         env.storage()
             .instance()
             .set(&DataKey::LoyaltyContract, &loyalty);
-        env.events().publish(
-            (symbol_short!("lending"), symbol_short!("loyalty")),
-            loyalty,
-        );
+        events::LoyaltySet { loyalty }.publish(&env);
     }
 
     pub fn get_loyalty_contract(env: Env) -> Option<Address> {
@@ -624,10 +622,7 @@ impl LendingContract {
         env.storage()
             .instance()
             .set(&DataKey::ReferralContract, &referral);
-        env.events().publish(
-            (symbol_short!("lending"), symbol_short!("referral")),
-            referral,
-        );
+        events::ReferralSet { referral }.publish(&env);
     }
 
     pub fn get_referral_contract(env: Env) -> Option<Address> {
@@ -646,10 +641,7 @@ impl LendingContract {
         env.storage()
             .instance()
             .set(&DataKey::ReputationContract, &reputation);
-        env.events().publish(
-            (symbol_short!("lending"), symbol_short!("rep")),
-            reputation,
-        );
+        events::ReputationSet { reputation }.publish(&env);
     }
 
     pub fn get_reputation_contract(env: Env) -> Option<Address> {
@@ -723,10 +715,7 @@ impl LendingContract {
 
         token_client.transfer(&contract_address, &recipient, &amount);
 
-        env.events().publish(
-            (symbol_short!("lending"), symbol_short!("sweep")),
-            (token, recipient, amount),
-        );
+        events::TokensSwept { token, recipient, amount }.publish(&env);
     }
 
     // ── DAO governance of the platform fee ──────────────────────────────────────
@@ -787,10 +776,12 @@ impl LendingContract {
             .set(&DataKey::PlatformFeeBps, &new_fee_bps);
 
         // Emit event for indexers
-        env.events().publish(
-            (symbol_short!("admin"), symbol_short!("fee_upd")),
-            (symbol_short!("platform"), old_fee_bps, new_fee_bps),
-        );
+        events::PlatformFeeUpdated {
+            fee_type: symbol_short!("platform"),
+            old_fee_bps,
+            new_fee_bps,
+        }
+        .publish(&env);
     }
 
     pub fn get_uncollected_fees(env: Env) -> i128 {
@@ -883,8 +874,7 @@ impl LendingContract {
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage().instance().set(&DataKey::Treasury, &treasury);
-        env.events()
-            .publish((symbol_short!("lending"), symbol_short!("treasury")), treasury);
+        events::TreasurySet { treasury }.publish(&env);
     }
 
     pub fn get_treasury(env: Env) -> Option<Address> {
@@ -900,8 +890,7 @@ impl LendingContract {
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage().instance().set(&DataKey::FeeToken, &fee_token);
-        env.events()
-            .publish((symbol_short!("lending"), symbol_short!("fee_tkn")), fee_token);
+        events::FeeTokenSet { fee_token }.publish(&env);
     }
 
     pub fn get_fee_token(env: Env) -> Option<Address> {
@@ -975,10 +964,7 @@ impl LendingContract {
             );
         }
 
-        env.events().publish(
-            (symbol_short!("fees"), symbol_short!("collected")),
-            (treasury, fee_token, uncollected),
-        );
+        events::FeesCollected { treasury, fee_token, uncollected }.publish(&env);
         uncollected
     }
 
@@ -1064,10 +1050,7 @@ impl LendingContract {
             panic!("Flash loan not repaid: insufficient funds returned");
         }
 
-        env.events().publish(
-            (symbol_short!("flash"), symbol_short!("loan")),
-            (receiver, token, amount, fee),
-        );
+        events::FlashLoan { receiver, token, amount, fee }.publish(&env);
     }
 
     // ── Multi-asset collateral vault ──────────────────────────────────────────
@@ -1083,8 +1066,7 @@ impl LendingContract {
         caller.require_auth();
         Self::assert_governance_admin(&env, &caller);
         env.storage().instance().set(&DataKey::PriceOracle, &oracle);
-        env.events()
-            .publish((symbol_short!("oracle"), symbol_short!("set")), oracle);
+        events::OracleSet { oracle }.publish(&env);
     }
 
     /// Expose `set_oracle` as an alias for `set_price_oracle` so that multisig
@@ -1232,10 +1214,7 @@ impl LendingContract {
             .instance()
             .set(&DataKey::CollateralConfig(asset.clone()), &safe_config);
 
-        env.events().publish(
-            (symbol_short!("colconf"), symbol_short!("set")),
-            (asset, clamped_factor, clamped_volatility),
-        );
+        events::CollateralConfigured { asset, clamped_factor, clamped_volatility }.publish(&env);
     }
 
     /// Get the collateral configuration for an asset.
@@ -1281,7 +1260,7 @@ impl LendingContract {
         }
 
         let token_client = token::Client::new(&env, &asset);
-        token_client.transfer(&borrower, &env.current_contract_address(), &amount);
+        token_client.transfer(&borrower, env.current_contract_address(), &amount);
 
         Self::track_legacy_vault(&env, &borrower);
         Self::adjust_total_collateral(&env, &asset, amount);
@@ -1321,10 +1300,7 @@ impl LendingContract {
 
         Self::clear_grace_on_recovery(&env, &borrower);
 
-        env.events().publish(
-            (symbol_short!("collat"), symbol_short!("deposit")),
-            (borrower, asset, amount),
-        );
+        events::CollateralDeposited { borrower, asset, amount }.publish(&env);
     }
 
     /// Withdraw collateral from the borrower's vault position.
@@ -1410,10 +1386,7 @@ impl LendingContract {
             runtime::persistent(&env).set(&key, &new_entries);
         }
 
-        env.events().publish(
-            (symbol_short!("collat"), symbol_short!("withdraw")),
-            (borrower, asset, amount, remaining_amount),
-        );
+        events::CollateralWithdrawn { borrower, asset, amount, remaining_amount }.publish(&env);
     }
 
     // ── Query functions for collateral vault ─────────────────────────────────
@@ -1629,18 +1602,16 @@ impl LendingContract {
         Self::store_borrower_loan_id(&env, &borrower, loan_id);
         Self::add_active_loan_id(&env, &borrower, loan_id);
 
-        env.events().publish(
-            (symbol_short!("loan"), symbol_short!("request")),
-            (
-                loan_id,
-                borrower,
-                amount,
-                duration_days,
-                interest_rate_bps,
-                total_due,
-                due_at,
-            ),
-        );
+        events::LoanRequested {
+            loan_id,
+            borrower,
+            amount,
+            duration_days,
+            interest_rate_bps,
+            total_due,
+            due_at,
+        }
+        .publish(&env);
 
         loan_id
     }
@@ -1664,10 +1635,7 @@ impl LendingContract {
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         Self::push_loan_id_for_lender(&env, &lender, loan_id);
 
-        env.events().publish(
-            (symbol_short!("loan"), symbol_short!("approved")),
-            (loan_id, lender, escrow_id),
-        );
+        events::LoanApproved { loan_id, lender, escrow_id }.publish(&env);
     }
 
     /// Borrower cancels their own loan request before it is funded, releasing
@@ -1695,10 +1663,7 @@ impl LendingContract {
             Self::remove_active_loan_id(&env, &loan.borrower, loan_id);
         }
 
-        env.events().publish(
-            (symbol_short!("loan"), symbol_short!("cancel")),
-            (loan_id, borrower),
-        );
+        events::LoanCancelled { loan_id, borrower }.publish(&env);
     }
 
     /// Lender revokes an approved loan (within the 1-hour escrow window).
@@ -1722,8 +1687,7 @@ impl LendingContract {
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
         Self::clear_grace_on_recovery(&env, &loan.borrower);
-        env.events()
-            .publish((symbol_short!("loan"), symbol_short!("revoked")), loan_id);
+        events::LoanRevoked { loan_id }.publish(&env);
     }
 
     /// Admin/backend activates the loan once escrow disbursement is confirmed.
@@ -1741,8 +1705,7 @@ impl LendingContract {
         loan.status = LoanStatus::Active;
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
-        env.events()
-            .publish((symbol_short!("loan"), symbol_short!("active")), loan_id);
+        events::LoanActivated { loan_id }.publish(&env);
 
         // Pay the borrower's referrer, if they were invited by someone
         // (Issue #266). The referral contract itself decides whether a bonus
@@ -1803,10 +1766,13 @@ impl LendingContract {
 
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         Self::clear_grace_on_recovery(&env, &loan.borrower);
-        env.events().publish(
-            (symbol_short!("loan"), symbol_short!("payment")),
-            (loan_id, amount, loan.remaining_due, loan.status.clone()),
-        );
+        events::LoanPayment {
+            loan_id,
+            amount,
+            remaining_due: loan.remaining_due,
+            status: loan.status.clone(),
+        }
+        .publish(&env);
         loan.status
     }
 
@@ -1840,10 +1806,7 @@ impl LendingContract {
 
         // Emit liquidation event with health factor context
         let health_factor = Self::get_health_factor(env.clone(), loan.borrower.clone());
-        env.events().publish(
-            (symbol_short!("loan"), symbol_short!("default")),
-            (loan_id, health_factor),
-        );
+        events::LoanDefaulted { loan_id, health_factor }.publish(&env);
     }
 
     fn accrue_payment_fee(env: &Env, loan: &LoanRecord, amount: i128) {
@@ -1942,16 +1905,14 @@ impl LendingContract {
                 Self::adjust_total_collateral(&env, &entry.asset, -seize_amount);
                 let token_client = token::Client::new(&env, &entry.asset);
                 token_client.transfer(&pool, &loan.lender, &seize_amount);
-                env.events().publish(
-                    (symbol_short!("loan"), symbol_short!("seized")),
-                    (
-                        loan_id,
-                        loan.borrower.clone(),
-                        loan.lender.clone(),
-                        entry.asset.clone(),
-                        seize_amount,
-                    ),
-                );
+                events::CollateralSeized {
+                    loan_id,
+                    borrower: loan.borrower.clone(),
+                    lender: loan.lender.clone(),
+                    asset: entry.asset.clone(),
+                    seize_amount,
+                }
+                .publish(&env);
             }
 
             let left = entry.amount - seize_amount;
@@ -2021,10 +1982,7 @@ impl LendingContract {
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
         runtime::persistent(&env).set(&DataKey::RateSwitchCooldown(loan_id), &now);
 
-        env.events().publish(
-            (symbol_short!("loan"), symbol_short!("rswitch")),
-            (loan_id, loan.rate_model, fee),
-        );
+        events::RateModelSwitched { loan_id, rate_model: loan.rate_model, fee }.publish(&env);
     }
 
     /// Admin updates the floating rate for a loan (called on state-changing interactions).
@@ -2069,10 +2027,12 @@ impl LendingContract {
         runtime::persistent(&env).set(&DataKey::Loan(loan_id), &loan);
 
         Self::clear_grace_on_recovery(&env, &loan.borrower);
-        env.events().publish(
-            (symbol_short!("loan"), symbol_short!("ratechg")),
-            (loan_id, new_rate_bps, loan.remaining_due),
-        );
+        events::FloatingRateUpdated {
+            loan_id,
+            new_rate_bps,
+            remaining_due: loan.remaining_due,
+        }
+        .publish(&env);
     }
 
     // ── Queries ───────────────────────────────────────────────────────────────
@@ -2334,10 +2294,7 @@ impl LendingContract {
             let loan = Self::get_loan(env.clone(), loan_id);
             runtime::persistent(&env).set(&key, &Self::grace_snapshot(&env, &loan.borrower, now));
             let health = Self::get_health_factor(env.clone(), loan.borrower.clone());
-            env.events().publish(
-                (symbol_short!("grace"), symbol_short!("start")),
-                (loan_id, loan.borrower, health, now),
-            );
+            events::GraceStarted { loan_id, borrower: loan.borrower, health, now }.publish(&env);
         }
     }
 
@@ -2464,10 +2421,12 @@ impl LendingContract {
                 if health.is_none_or(|value| value >= 10_000) || !Self::continuously_underwater(env, &window) {
                     env.storage().persistent().remove(&key);
                     if let Some(value) = health {
-                        env.events().publish(
-                            (symbol_short!("grace"), symbol_short!("cleared")),
-                            (id, borrower.clone(), value),
-                        );
+                        events::GraceCleared {
+                            loan_id: id,
+                            borrower: borrower.clone(),
+                            health: value,
+                        }
+                        .publish(env);
                     }
                 } else {
                     runtime::persistent(env)
@@ -2666,7 +2625,7 @@ impl LendingContract {
                 .instance()
                 .get::<DataKey, Address>(&DataKey::LoyaltyContract)
             {
-                let tier: u32 = runtime::persistent(&env)
+                let tier: u32 = runtime::persistent(env)
                     .get(&DataKey::LoanReputationTier(loan.id))
                     .unwrap_or(0);
                 let duration_days = loan.duration_days;

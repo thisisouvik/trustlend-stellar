@@ -1,7 +1,10 @@
 #![no_std]
+
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, token, Address, Env, BytesN,
+    contract, contractimpl, contracttype, token, Address, Env, BytesN,
 };
+
+mod events;
 
 #[cfg(test)]
 mod test;
@@ -131,10 +134,7 @@ impl AutoCompoundVaultContract {
         env.storage().instance().set(&DataKey::TotalShares, &(total_shares + shares));
         env.storage().instance().set(&DataKey::TotalManagedAssets, &(total_managed + received));
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("deposit")),
-            (from, received, shares),
-        );
+        events::Deposit { from, received, shares }.publish(&env);
 
         shares
     }
@@ -180,10 +180,7 @@ impl AutoCompoundVaultContract {
             &amount,
         );
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("withdraw")),
-            (from, shares, amount),
-        );
+        events::Withdraw { from, shares, amount }.publish(&env);
 
         amount
     }
@@ -237,10 +234,7 @@ impl AutoCompoundVaultContract {
             panic!("Managed assets exceed vault reserves");
         }
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("harvest")),
-            (caller, yield_amount, fee, reinvest),
-        );
+        events::Harvest { caller, yield_amount, fee, reinvest }.publish(&env);
 
         reinvest
     }
@@ -270,10 +264,7 @@ impl AutoCompoundVaultContract {
             env.storage().persistent().remove(&key);
         }
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("keeper")),
-            (keeper, enabled),
-        );
+        events::KeeperSet { keeper, enabled }.publish(&env);
     }
 
     pub fn is_keeper(env: Env, keeper: Address) -> bool {
@@ -376,6 +367,7 @@ impl AutoCompoundVaultContract {
         if caller != admin {
             panic!("Unauthorised caller");
         }
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 }

@@ -221,9 +221,28 @@ services:
       context: .
       target: worker
     init: true
+    stop_grace_period: 5m
     environment:
-      APP_INTERNAL_URL: http://app:3000
-      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
+      <<: *public-environment
+      WORKER_HOST: 0.0.0.0
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:?Set METRICS_BEARER_TOKEN}
+      DATABASE_DRIVER: pg
+      DATABASE_URL: "postgres://trustlend_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@pgbouncer:5432/trustlend"
+      VALKEY_HOST: valkey
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+      REDIS_URL: ${REDIS_URL:-}
+      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:-}
+      LIQUIDATION_DRY_RUN: ${LIQUIDATION_DRY_RUN:-false}
+      WEBHOOK_NOTIFICATION_URL: ${WEBHOOK_NOTIFICATION_URL:-}
+      MAILPIT_URL: ${MAILPIT_URL-http://mailpit:8025}
+      MAILPIT_FROM_EMAIL: ${MAILPIT_FROM_EMAIL:-notifications@trustlend.test}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-notifications@trustlend.test}
+      SMTP_REPLY_TO_EMAIL: ${SMTP_REPLY_TO_EMAIL:-}
+      RESEND_REPLY_TO_EMAIL: ${RESEND_REPLY_TO_EMAIL:-}
       ENABLE_ONCHAIN_KEEPERS: ${ENABLE_ONCHAIN_KEEPERS:-false}
     depends_on:
       app:

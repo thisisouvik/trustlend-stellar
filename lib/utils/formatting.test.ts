@@ -7,6 +7,10 @@ import {
   formatTokenBalance,
   formatTokenAmount,
   formatApr,
+  formatNumber,
+  formatDateUtc,
+  formatTimeUtc,
+  formatDateTimeUtc,
 } from "./formatting";
 
 // All tests pin "en-US" behaviour.  The getLocale() helper returns "en-US"
@@ -119,5 +123,28 @@ describe("formatApr", () => {
 
   it("formats large APR values with thousands separators", () => {
     expect(formatApr(100_000)).toBe("1,000.00%");
+  });
+});
+
+describe("deterministic UTC and en-US formatting helpers", () => {
+  it("formats numbers using en-US grouping regardless of host locale", () => {
+    expect(formatNumber(100000)).toBe("100,000");
+    expect(formatNumber(1234567.89)).toBe("1,234,567.89");
+  });
+
+  it("formats dates deterministically in UTC with en-US M/D/YYYY ordering", () => {
+    expect(formatDateUtc("2027-02-09T23:30:00.000Z")).toBe("2/9/2027");
+    expect(formatDateUtc("2026-11-10T01:00:00.000Z")).toBe("11/10/2026");
+  });
+
+  it("formats times and datetimes deterministically in UTC", () => {
+    expect(formatTimeUtc("2027-02-09T14:05:00.000Z")).toBe("02:05 PM");
+    expect(formatDateTimeUtc("2027-02-09T14:05:00.000Z")).toBe("2/9/2027, 2:05:00 PM");
+  });
+
+  it("falls back safely for invalid dates", () => {
+    expect(formatDateUtc("not-a-date")).toBe("");
+    expect(formatTimeUtc("not-a-date")).toBe("");
+    expect(formatDateTimeUtc("not-a-date")).toBe("");
   });
 });

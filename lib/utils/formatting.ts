@@ -29,6 +29,44 @@ function getLocale(): string {
   return "en-US";
 }
 
+/** Format a plain number deterministically for SSR and client hydration. */
+export function formatNumber(
+  value: number,
+  options?: Intl.NumberFormatOptions,
+): string {
+  return new Intl.NumberFormat(getLocale(), options).format(value);
+}
+
+/** Format a date in UTC using en-US so SSR and browser never disagree. */
+export function formatDateUtc(
+  value: string | number | Date,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleDateString(getLocale(), { timeZone: "UTC", ...options });
+}
+
+/** Format a time in UTC using en-US so SSR and browser never disagree. */
+export function formatTimeUtc(
+  value: string | number | Date,
+  options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" },
+): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleTimeString(getLocale(), { timeZone: "UTC", ...options });
+}
+
+/** Format a date + time in UTC using en-US so SSR and browser never disagree. */
+export function formatDateTimeUtc(
+  value: string | number | Date,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleString(getLocale(), { timeZone: "UTC", ...options });
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Core XLM formatter
 // ─────────────────────────────────────────────────────────────────────────────

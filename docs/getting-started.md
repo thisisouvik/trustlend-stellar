@@ -28,7 +28,7 @@ Install these tools on your machine before cloning the repo.
 | **npm** | ^10 | Package manager |
 | **Rust** | stable (via `rustup`) | Soroban smart contract compilation |
 | **Soroban CLI** | latest | Contract deployment & interaction |
-| **Varial Wallet** | latest (browser ext.) | Stellar wallet for testnet interactions (formerly Freighter) |
+| **Varial Wallet** | latest (browser extension) | Stellar wallet for testnet interactions |
 
 ### Verify Installations
 

@@ -205,7 +205,7 @@ export default function AdminKYCClient({
                           fontSize: "0.85rem",
                         }}
                       >
-                        View in IPFS →
+                        View PDF →
                       </a>
                     </div>
                   ) : (
@@ -214,12 +214,7 @@ export default function AdminKYCClient({
                       src={selectedDoc.government_id_url}
                       alt="Government ID"
                       style={{ width: "100%", display: "block" }}
-                      onError={() =>
-                        console.error(
-                          "Failed to load image:",
-                          selectedDoc.government_id_url
-                        )
-                      }
+                      onError={() => setMessage({ type: "error", text: "Could not load document. Refresh for a new link." })}
                     />
                   )}
                 </div>

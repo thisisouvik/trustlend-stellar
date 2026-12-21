@@ -3,7 +3,7 @@
 The stack runs on one Linux host with Docker Engine and Compose v2. It uses
 PostgreSQL 16 through PgBouncer in transaction mode, Valkey 8 for rate limits
 and analytics caching, and a private MinIO bucket for KYC documents. A worker
-calls the existing scheduled endpoints. Prometheus scrapes the authenticated
+runs scheduled tasks directly through BullMQ. Prometheus scrapes the authenticated
 app metrics endpoint and Grafana provisions Prometheus as its default data
 source. Mailpit captures development email.
 
@@ -115,15 +115,28 @@ Set the Stellar testnet contract IDs and sign-in credentials from
 [.env.example](../.env.example) when testing wallet flows. Variables beginning
 with `NEXT_PUBLIC_` that are listed in Compose are compiled into the browser
 bundle, so rebuild the app image after changing them. Mailpit accepts local
-SMTP on port 1025 inside the Compose network. The app submits its existing
-email templates to Mailpit's send API. Set `MAILPIT_URL=` and supply the Resend
-settings if you need delivery outside the local inbox. [Mailpit send API](https://mailpit.axllent.org/docs/api-v1/)
+SMTP on port 1025 inside the Compose network. Compose uses Nodemailer with
+`EMAIL_PROVIDER=smtp` and `SMTP_URL=smtp://mailpit:1025`. Trigger a notification
+and check the local inbox at http://localhost:8025. For a relay, configure
+`SMTP_FROM_EMAIL` and an SMTP URL with percent-encoded credentials and TLS.
+Set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `RESEND_FROM_EMAIL` for Resend.
+Outside Compose, leaving the provider unset preserves Mailpit HTTP when
+`MAILPIT_URL` is set and otherwise selects Resend.
 
-The worker runs payment reminders, default management and reputation scoring
-at the UTC times in `vercel.json`. Set `ENABLE_ONCHAIN_KEEPERS=true` after
-configuring the price oracle and liquidation signer and contract IDs. This
-schedules those jobs every five minutes. Run one worker per deployment and
-use a single scheduler for those endpoints.
+Run `npm run worker` with DATABASE_URL and REDIS_URL (or VALKEY_HOST and
+VALKEY_PASSWORD). Compose supplies these. The worker polls prices every 5s
+using the existing dry-run publisher, checks defaults every minute, checks
+payments every 5 minutes and updates reputation hourly. Liquidation checks
+run every 30s when ENABLE_ONCHAIN_KEEPERS=true. Keep this flag consistent
+across replicas. Use only one scheduler system per deployment. The HTTP cron
+routes remain independent manual triggers and do not share worker leases.
+
+Run `npm run webhooks:listener` with the same Redis configuration to enqueue
+deliveries. Without Redis the listener retains direct delivery. Failed jobs
+retry with exponential backoff up to four total attempts. Inspect dead-letter
+events in worker logs and the most recent 2000 failed jobs in the BullMQ
+trustlend-keepers queue. Delivery is at least once. Restrict access to Valkey
+because queued payloads can include borrower information.
 
 ## Deploy on a single VM
 
@@ -168,3 +181,36 @@ PgBouncer pool, then use database saturation, memory use, and request latency
 from a representative load test to tune resources. The number of registered
 accounts alone does not describe concurrent load. The stack uses one host
 and its local volumes.
+
+## Monitoring
+
+Open Grafana at http://localhost:3001 and select the TrustLend folder.
+Compose provisions API, DB, Cache, Worker and RPC dashboards. Prometheus
+scrapes every 30 seconds. Rate panels need at least two samples. DB graphs
+show the application's TCP and WebSocket pools, excluding stateless Neon
+HTTP requests. Cache graphs measure platform analytics requests.
+
+The Worker dashboard reads cron metrics from the app by default. With the
+separate BullMQ worker from #544, set `infra/oss/worker-targets.json` to
+`[{"targets":["worker:8090"]}]` and recreate Prometheus. Both targets use
+METRICS_BEARER_TOKEN. Keep the metrics ports internal.
+
+Next.js server spans provide API latency and status. The Node tracer propagates
+W3C context. Set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT to a trusted OTLP/HTTP
+receiver URL ending in /v1/traces to export traces. Leave it blank to disable
+export. Apply access controls and URL redaction at the receiver. The RPC
+dashboard separates Stellar contract calls from synthetic health probes.
+Compose probes configured Stellar, EVM and Solana URLs every 30 seconds.
+Set RPC_PROBES_ENABLED=false to disable these background requests.
+
+Alertmanager groups alerts locally without outbound delivery. To enable
+notifications, mount infra/oss/alertmanager.external.example.yml in place of
+alertmanager.yml, remove unused receiver blocks, set the channel or chat ID
+and mount matching read-only secret files under /run/secrets. Keep credentials
+out of Git. Validate the running stack with:
+
+```sh
+docker compose exec prometheus promtool check config /etc/prometheus/prometheus.yml
+docker compose exec alertmanager amtool check-config /etc/alertmanager/alertmanager.yml
+docker compose logs grafana prometheus alertmanager
+```

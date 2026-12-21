@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { rpc, xdr, scValToNative } from "@stellar/stellar-sdk";
 import { getDb } from "@/lib/db/client";
 import { webhookEndpoints } from "@/lib/db/schema";
+import { enqueueWebhook } from "@/lib/worker/queue";
 import { postWebhook } from "@/lib/webhooks/destination";
 
 // ─── .env loader ─────────────────────────────────────────────────────────────
@@ -97,8 +98,8 @@ function formatTelegramPayload(topic: string, eventData: Record<string, unknown>
 }
 
 /** Broadcasts message to all active webhooks subscribed to the topic */
-async function dispatchWebhooks(topic: string, eventData: Record<string, unknown>) {
-  let webhooks: Array<{ name: string; topic: string; platform: string; url: string }>;
+async function dispatchWebhooks(eventId: string, topic: string, eventData: Record<string, unknown>) {
+  let webhooks: Array<{ id: string; name: string; topic: string; platform: string; url: string }>;
   try {
     webhooks = await db!.select().from(webhookEndpoints).where(eq(webhookEndpoints.isActive, true));
   } catch (err) {
@@ -125,6 +126,10 @@ async function dispatchWebhooks(topic: string, eventData: Record<string, unknown
       ? payloads[hook.platform as keyof typeof payloads]
       : undefined;
     if (payload) {
+      if (process.env.REDIS_URL || process.env.VALKEY_HOST) {
+        await enqueueWebhook({ endpointId: hook.id, platform: hook.platform, topic, payload }, eventId);
+        continue;
+      }
       void postWebhook(hook.url, payload).catch(() => {
         console.error("Webhook delivery failed for %s (%s)", hook.name, hook.platform);
       });
@@ -197,7 +202,7 @@ async function startListener() {
             const amountXLM = Number(amountStroops) / 10000000;
             
             if (amountXLM >= LARGE_LOAN_THRESHOLD_XLM) {
-              await dispatchWebhooks("loan_originated", {
+              await dispatchWebhooks(evt.id, "loan_originated", {
                 borrower: (loanData.borrower as string) || "Unknown",
                 amountXLM
               });

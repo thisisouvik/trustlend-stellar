@@ -122,7 +122,7 @@ export function validateSponsorshipTransaction(
 
   let parsed: Transaction | FeeBumpTransaction;
   try {
-    parsed = TransactionBuilder.fromXDR(rawXdr, options.networkPassphrase);
+    parsed = TransactionBuilder.fromXdr(rawXdr, options.networkPassphrase);
   } catch {
     return reject("malformed_xdr", "Transaction XDR could not be parsed");
   }
@@ -154,14 +154,14 @@ export function validateSponsorshipTransaction(
   }
 
   const func = op.func as xdr.HostFunction;
-  if (func.switch() !== xdr.HostFunctionType.hostFunctionTypeInvokeContract()) {
+  if (func.type !== "hostFunctionTypeInvokeContract") {
     return reject("unsupported_operation", "Only TrustLend contract invocations are eligible for sponsorship");
   }
 
-  const invocation = func.invokeContract();
+  const invocation = func.invokeContract;
   let contractId: string;
   try {
-    contractId = Address.fromScAddress(invocation.contractAddress()).toString();
+    contractId = Address.fromScAddress(invocation.contractAddress).toString();
   } catch {
     return reject("malformed_xdr", "Contract address could not be decoded");
   }
@@ -185,8 +185,13 @@ export function validateSponsorshipTransaction(
   // that base fee.
   let resourceFee = 0n;
   try {
-    const ext = tx.toEnvelope().v1().tx().ext();
-    if (ext.switch() === 1) resourceFee = BigInt(ext.sorobanData().resourceFee().toString());
+    const envelope = tx.toEnvelope();
+    if (envelope.type === "envelopeTypeTx") {
+      const ext = envelope.v1.tx.ext;
+      if (ext.type === "sorobanData") resourceFee = ext.sorobanData.resourceFee;
+    } else {
+      return reject("malformed_xdr", "Soroban transaction data could not be decoded");
+    }
   } catch {
     return reject("malformed_xdr", "Soroban transaction data could not be decoded");
   }
@@ -194,8 +199,7 @@ export function validateSponsorshipTransaction(
     return reject("fee_too_high", "Transaction inclusion fee exceeds the sponsorship base fee");
   }
 
-  const fnName = invocation.functionName();
-  const functionName = typeof fnName === "string" ? fnName : fnName.toString();
+  const functionName = invocation.functionName.toString();
 
   return { ok: true, transaction: tx, contractId, functionName };
 }

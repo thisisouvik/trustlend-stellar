@@ -155,7 +155,7 @@ async function pollTransaction(server, hash) {
     const res = await server.getTransaction(hash);
     if (res.status === "SUCCESS") return res;
     if (res.status === "FAILED") {
-      throw new Error(`Transaction failed on-chain: ${JSON.stringify(res)}`);
+      throw new Error(`Transaction failed on-chain: ${JSON.stringify(res.resultXdr.toJson())}`);
     }
     // NOT_FOUND → keep polling
   }
@@ -190,7 +190,7 @@ async function invoke({ server, networkPassphrase, oracle, contractId, method, a
 
   const sent = await server.sendTransaction(prepared);
   if (sent.status === "ERROR") {
-    throw new Error(`Submission error: ${JSON.stringify(sent.errorResult)}`);
+    throw new Error(`Submission error: ${JSON.stringify(sent.errorResult?.toJson())}`);
   }
   const final = await pollTransaction(server, sent.hash);
   return { hash: sent.hash, returnValue: final.returnValue ?? null };

@@ -56,10 +56,12 @@ COPY drizzle ./drizzle
 USER node
 CMD ["npm", "run", "db:migrate"]
 
-FROM node-base AS worker
-COPY --chown=node:node infra/oss/worker.mjs vercel.json ./
+FROM dependencies AS worker
+COPY tsconfig.json ./
+COPY lib ./lib
+COPY scripts ./scripts
 USER node
-CMD ["node", "worker.mjs"]
+CMD ["./node_modules/.bin/tsx", "scripts/worker.ts"]
 
 # The patched MinIO community release is distributed as source.
 FROM golang:1.25-bookworm AS minio-build

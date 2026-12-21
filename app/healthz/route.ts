@@ -1,12 +1,13 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { redis } from "@/lib/services/redis";
+import { storageProvider } from "@/lib/storage/object-store";
 import { requestS3 } from "@/lib/storage/s3";
 
 export const dynamic = "force-dynamic";
 
 async function checkStorage() {
-  if (!process.env.S3_ENDPOINT) return;
+  if (storageProvider() !== "s3") return;
   const response = await requestS3("HEAD");
   if (!response.ok) throw new Error("Document bucket unavailable");
 }

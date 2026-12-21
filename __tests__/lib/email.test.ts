@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createFakeDb } from "../helpers/fake-db";
 
 // ── Mock the database: getUserEmail() runs one select on users ───────────────
+const smtp = vi.hoisted(() => ({ sendMail: vi.fn(), close: vi.fn() }));
+vi.mock("nodemailer", () => ({ default: { createTransport: vi.fn(() => smtp) } }));
+
 const fakeDb = createFakeDb();
 
 vi.mock("@/lib/db/client", () => ({
@@ -49,6 +52,47 @@ it("captures loan notifications with Mailpit when self-hosted", async () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
+});
+
+describe("SMTP delivery", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("EMAIL_PROVIDER", "smtp");
+    vi.stubEnv("SMTP_URL", "smtp://mailpit:1025");
+    vi.stubEnv("SMTP_FROM_EMAIL", "notify@example.test");
+    vi.stubGlobal("fetch", vi.fn());
+    primeUserEmail("borrower@example.test");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("sends both template variants through the configured relay", async () => {
+    const { default: nodemailer } = await import("nodemailer");
+    await sendPaymentOverdueEmail({
+      userId: "user", amount: 200, loanId: "loan", dueAt: "2026-08-01T00:00:00Z",
+    });
+    expect(nodemailer.createTransport).toHaveBeenCalledWith("smtp://mailpit:1025");
+    expect(smtp.sendMail).toHaveBeenCalledWith(expect.objectContaining({
+      from: "notify@example.test", to: "borrower@example.test",
+      subject: "Payment Overdue", html: expect.stringContaining("Repay Now"),
+      text: expect.stringContaining("200 XLM"),
+    }));
+    expect(smtp.close).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("never falls through to Resend if SMTP is incomplete", async () => {
+    vi.stubEnv("SMTP_URL", "");
+    vi.stubEnv("RESEND_API_KEY", "test");
+    vi.stubEnv("RESEND_FROM_EMAIL", "notify@example.test");
+    expect(isEmailConfigured()).toBe(false);
+    await sendLoanApprovedEmail({ userId: "user", amount: 100, loanId: "loan" });
+    expect(smtp.sendMail).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("Email Templates", () => {
@@ -108,6 +152,7 @@ describe("Resend Email Delivery", () => {
     vi.clearAllMocks();
     process.env = {
       ...originalEnv,
+      EMAIL_PROVIDER: "resend",
       RESEND_API_KEY: "re_mock_api_key_123",
       RESEND_FROM_EMAIL: "TrustLend <notifications@trustlend.finance>",
       NEXT_PUBLIC_SITE_URL: "https://trustlend.finance",

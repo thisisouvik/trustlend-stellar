@@ -44,7 +44,7 @@ describe("dashboard summaries", () => {
     );
     expect(html).toContain('href="/dashboard/lender/marketplace"');
     expect(html).toContain('href="/dashboard/lender/pools"');
-    for (const value of ["6 open", "5 positions", "12 active pool positions", "700.00 XLM", "-1.25 XLM"]) {
+    for (const value of ["6 open", "5 positions", "12 active positions", "700.00 XLM", "-1.25 XLM"]) {
       expect(html).toContain(value);
     }
   });

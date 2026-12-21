@@ -164,7 +164,7 @@ export function DirectFundForm({ loan, onClose }: DirectFundFormProps) {
         .setTimeout(180)
         .build();
 
-      const txXdr = tx.toXDR();
+      const txXdr = tx.toXdr();
 
       // Step 3 -- Sign with selected wallet
       setStep("signing");

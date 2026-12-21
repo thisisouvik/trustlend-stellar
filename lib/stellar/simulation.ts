@@ -59,7 +59,7 @@ export function encodeArg(arg: unknown): xdr.ScVal {
   if (typeof arg === "bigint") return i128ToScVal(arg);
   if (typeof arg === "number" && Number.isInteger(arg)) return u32ToScVal(arg);
   if (typeof arg === "number") return nativeToScVal(arg);
-  if (arg instanceof xdr.ScVal) return arg;
+  if (xdr.ScVal.is(arg)) return arg;
   if (typeof arg === "boolean") return nativeToScVal(arg);
   if (typeof arg === "string") return stringToScVal(arg);
   return nativeToScVal(arg);
@@ -159,12 +159,12 @@ export async function simulatePreview(
   const totalFeeStroops = Number(BASE_FEE) + Number(simulation.minResourceFee);
   let resources = emptyResources();
   try {
-    const sorobanResources = simulation.transactionData.build().resources();
+    const sorobanResources = simulation.transactionData.build().resources;
     resources = {
-      instructions: sorobanResources.instructions(),
-      readBytes: sorobanResources.diskReadBytes(),
-      writeBytes: sorobanResources.writeBytes(),
-      ledgerFootprintEntries: sorobanResources.footprint().readWrite().length,
+      instructions: sorobanResources.instructions,
+      readBytes: sorobanResources.diskReadBytes,
+      writeBytes: sorobanResources.writeBytes,
+      ledgerFootprintEntries: sorobanResources.footprint.readWrite.length,
     };
   } catch {
     // A fee preview remains useful even if a provider returns incomplete data.

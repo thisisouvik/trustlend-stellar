@@ -1,0 +1,59 @@
+groups:
+  - name: trustlend
+    rules:
+      - alert: TrustLendTargetDown
+        expr: 'up{job=~"trustlend|trustlend-worker"} == 0'
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.instance }}"
+      - alert: TrustLendHighErrorRate
+        expr: 'sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 0.05'
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of API requests return server errors"
+      - alert: TrustLendPoolSaturated
+        expr: 'sum by (pool, instance) (trustlend_db_pool_connections{state="active"}) / sum by (pool, instance) (trustlend_db_pool_connections{state="max"}) > 0.9'
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pool {{ $labels.pool }} exceeds 90% utilization"
+      - alert: TrustLendPoolWaiting
+        expr: 'trustlend_db_pool_connections{state="waiting"} > 0'
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database requests are waiting for a connection"
+      - alert: TrustLendKeeperFailures
+        expr: 'sum by (job_name) (increase(cron_executions_total{status=~"failed|aborted"}[15m])) > 2'
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Repeated failures for {{ $labels.job_name }}"
+      - alert: TrustLendSlowRPC
+        expr: 'histogram_quantile(0.95, sum by (le, chain, operation) (rate(trustlend_rpc_duration_seconds_bucket[5m]))) > 2'
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RPC p95 exceeds two seconds for {{ $labels.chain }}"
+      - alert: TrustLendRpcErrors
+        expr: 'sum by (chain) (increase(trustlend_rpc_duration_seconds_count{outcome="error"}[5m])) >= 3'
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Repeated RPC errors for {{ $labels.chain }}"
+      - alert: TrustLendRateLimited
+        expr: 'sum(rate(trustlend_rate_limit_hits_total[5m])) > 5'
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than five requests per second are rate limited"

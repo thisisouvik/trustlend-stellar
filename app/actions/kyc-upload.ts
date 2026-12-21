@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { getSessionUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { profiles } from "@/lib/db/schema";
-import { isDocumentStorageConfigured, saveKycDocument } from "@/lib/storage/kyc";
+import { isDocumentStorageConfigured, saveKycDocument } from "@/lib/storage/object-store";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 const FILE_TYPES = [
@@ -78,7 +78,7 @@ export async function uploadKYCDocument(formData: FormData): Promise<{
       .update(profiles)
       .set({
         governmentIdIpfsHash: blob.pathname,
-        governmentIdUrl: blob.url,
+        governmentIdUrl: null,
         kycStatus: "submitted",
         kycSubmittedAt: new Date(),
       })
@@ -91,7 +91,7 @@ export async function uploadKYCDocument(formData: FormData): Promise<{
     console.error("[TrustLend] KYC upload failed:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Upload failed",
+      error: "Upload failed",
     };
   }
 }

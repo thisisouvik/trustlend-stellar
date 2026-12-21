@@ -1,3 +1,4 @@
+import { cacheRequests } from "@/lib/monitoring/metrics";
 import { ANALYTICS_CACHE_TTL_SECONDS, type PlatformAnalyticsResponse } from "@/lib/analytics";
 import { redis, type RedisStore } from "@/lib/services/redis";
 
@@ -81,7 +82,10 @@ export function getOrLoadPlatformAnalytics(load: Loader): Promise<Result> {
   inFlight ??= (redis ? fromSharedCache(redis, load) : fromMemory(load)).finally(() => {
     inFlight = undefined;
   });
-  return inFlight;
+  return inFlight.then((result) => {
+    if (result) cacheRequests.inc({ result: result.cache });
+    return result;
+  });
 }
 
 export function clearAnalyticsMemoryCacheForTests(): void {

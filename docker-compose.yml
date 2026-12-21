@@ -170,10 +170,17 @@ services:
       VALKEY_HOST: valkey
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
       REDIS_URL: ${REDIS_URL:-}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
+      BLOB_READ_WRITE_TOKEN: ${BLOB_READ_WRITE_TOKEN:-}
       S3_ENDPOINT: http://minio:9000
       S3_BUCKET: trustlend-kyc
       S3_ACCESS_KEY_ID: trustlend-app
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-notifications@trustlend.test}
+      SMTP_REPLY_TO_EMAIL: ${SMTP_REPLY_TO_EMAIL:-}
+      RESEND_REPLY_TO_EMAIL: ${RESEND_REPLY_TO_EMAIL:-}
       MAILPIT_URL: ${MAILPIT_URL-http://mailpit:8025}
       MAILPIT_FROM_EMAIL: ${MAILPIT_FROM_EMAIL:-notifications@trustlend.test}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -181,6 +188,9 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
       CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
       METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:?Set METRICS_BEARER_TOKEN}
+      OTEL_SERVICE_NAME: trustlend-api
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      RPC_PROBES_ENABLED: "${RPC_PROBES_ENABLED:-true}"
       TRUSTED_CLIENT_IP_HEADER: x-real-ip
       PLATFORM_FEE_WALLET: ${PLATFORM_FEE_WALLET:-}
       PLATFORM_WALLET_SECRET: ${PLATFORM_WALLET_SECRET:-}
@@ -214,9 +224,28 @@ services:
       context: .
       target: worker
     init: true
+    stop_grace_period: 5m
     environment:
-      APP_INTERNAL_URL: http://app:3000
-      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
+      <<: *public-environment
+      WORKER_HOST: 0.0.0.0
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:?Set METRICS_BEARER_TOKEN}
+      DATABASE_DRIVER: pg
+      DATABASE_URL: "postgres://trustlend_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@pgbouncer:5432/trustlend"
+      VALKEY_HOST: valkey
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+      REDIS_URL: ${REDIS_URL:-}
+      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:-}
+      LIQUIDATION_DRY_RUN: ${LIQUIDATION_DRY_RUN:-false}
+      WEBHOOK_NOTIFICATION_URL: ${WEBHOOK_NOTIFICATION_URL:-}
+      MAILPIT_URL: ${MAILPIT_URL-http://mailpit:8025}
+      MAILPIT_FROM_EMAIL: ${MAILPIT_FROM_EMAIL:-notifications@trustlend.test}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-notifications@trustlend.test}
+      SMTP_REPLY_TO_EMAIL: ${SMTP_REPLY_TO_EMAIL:-}
+      RESEND_REPLY_TO_EMAIL: ${RESEND_REPLY_TO_EMAIL:-}
       ENABLE_ONCHAIN_KEEPERS: ${ENABLE_ONCHAIN_KEEPERS:-false}
     depends_on:
       app:
@@ -226,6 +255,14 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+
+  alertmanager:
+    <<: *service-defaults
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./infra/oss/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
 
   prometheus:
     <<: *service-defaults
@@ -240,6 +277,8 @@ services:
         exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=2GB
     volumes:
       - ./infra/oss/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/oss/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./infra/oss/worker-targets.json:/etc/prometheus/worker-targets.json:ro
       - prometheus-data:/prometheus
     depends_on:
       app:
@@ -260,6 +299,8 @@ services:
       - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
     volumes:
       - grafana-data:/var/lib/grafana
+      - ./infra/oss/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/trustlend.yml:ro
+      - ./infra/oss/grafana/dashboards:/etc/grafana/trustlend:ro
       - ./infra/oss/grafana/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
     depends_on:
       prometheus:
@@ -274,5 +315,6 @@ volumes:
   postgres-data:
   valkey-data:
   minio-data:
+  alertmanager-data:
   prometheus-data:
   grafana-data:

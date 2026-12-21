@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { documentUrl } from "@/lib/storage/access";
 import { GET } from "@/app/api/admin/kyc/document/route";
 import { UnauthorizedError } from "@/lib/auth/session";
 
@@ -15,15 +16,17 @@ const actorId = "72336894-b250-44e5-ba95-be7bf399f50f";
 const filename = "government_id_document.pdf";
 
 function request(path = `kyc/${ownerId}/${filename}`) {
-  return new NextRequest(`https://example.test/api/admin/kyc/document?path=${encodeURIComponent(path)}`);
+  return new NextRequest(new URL(documentUrl(actorId, path), "https://example.test"));
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("SESSION_SECRET", "a".repeat(32));
+  vi.stubEnv("STORAGE_PROVIDER", "vercel-blob");
   mocks.requireApiAdmin.mockResolvedValue({ id: actorId });
   vi.spyOn(console, "info").mockImplementation(() => {});
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe("admin KYC document view audit", () => {
   it("logs the administrator and owner when serving the private document", async () => {
@@ -64,4 +67,14 @@ describe("admin KYC document view audit", () => {
     expect((await GET(request())).status).toBe(404);
     expect(console.info).not.toHaveBeenCalled();
   });
+});
+
+it("rejects expired and transferred links before storage access", async () => {
+  const expired = request();
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now + 301_000);
+  expect((await GET(expired)).status).toBe(403);
+  mocks.requireApiAdmin.mockResolvedValue({ id: ownerId });
+  expect((await GET(request())).status).toBe(403);
+  expect(mocks.get).not.toHaveBeenCalled();
 });

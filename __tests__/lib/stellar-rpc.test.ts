@@ -97,7 +97,7 @@ describe("platform wallet RPC payouts", () => {
       .mockResolvedValue({ status: SUCCESS } as rpc.Api.GetTransactionResponse);
     const result = await payoutFromPlatformWallet(payout);
     expect(send).toHaveBeenCalledOnce();
-    expect(result.hash).toBe(send.mock.calls[0][0].hash().toString("hex"));
+    expect(result.hash).toBe(Buffer.from(send.mock.calls[0][0].hash()).toString("hex"));
     expect(poll).toHaveBeenCalledWith(result.hash, { attempts: 30 });
   });
 

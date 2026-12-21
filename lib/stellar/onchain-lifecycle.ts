@@ -30,6 +30,7 @@ import {
   TransactionBuilder,
   rpc,
   scValToNative,
+  scvSortedMap,
   xdr,
   type FeeBumpTransaction,
   type Transaction,
@@ -108,12 +109,12 @@ async function defaultGetTransaction(hash: string): Promise<RpcTransactionLookup
   const server = new rpc.Server(SOROBAN_RPC_URL, { allowHttp: SOROBAN_RPC_URL.startsWith("http://") });
   const res = await server.getTransaction(hash);
   if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) return { status: "NOT_FOUND" };
-  const envelope = "envelopeXdr" in res && res.envelopeXdr ? res.envelopeXdr.toXDR("base64") : undefined;
+  const envelope = "envelopeXdr" in res && res.envelopeXdr ? res.envelopeXdr.toXdr("base64") : undefined;
   if (res.status === rpc.Api.GetTransactionStatus.FAILED) return { status: "FAILED", envelopeXdr: envelope };
   return {
     status: "SUCCESS",
     envelopeXdr: envelope,
-    returnValue: res.returnValue ? res.returnValue.toXDR("base64") : undefined,
+    returnValue: res.returnValue ? res.returnValue.toXdr("base64") : undefined,
   };
 }
 
@@ -167,7 +168,7 @@ export async function verifyContractInvocation(
 
   let tx: Transaction;
   try {
-    tx = innerTransaction(TransactionBuilder.fromXDR(lookup.envelopeXdr, NETWORK_PASSPHRASE));
+    tx = innerTransaction(TransactionBuilder.fromXdr(lookup.envelopeXdr, NETWORK_PASSPHRASE));
   } catch (error) {
     return { ok: false, status: 422, reason: `Could not decode transaction envelope: ${(error as Error).message}` };
   }
@@ -180,13 +181,13 @@ export async function verifyContractInvocation(
   if (!op || op.type !== "invokeHostFunction" || !op.func) {
     return { ok: false, status: 422, reason: "Transaction is not a contract invocation" };
   }
-  if (op.func.switch().name !== "hostFunctionTypeInvokeContract") {
+  if (op.func.type !== "hostFunctionTypeInvokeContract") {
     return { ok: false, status: 422, reason: "Transaction does not invoke a contract function" };
   }
 
-  const invocation = op.func.invokeContract();
-  const calledContract = Address.fromScAddress(invocation.contractAddress()).toString();
-  const calledMethod = invocation.functionName().toString();
+  const invocation = op.func.invokeContract;
+  const calledContract = Address.fromScAddress(invocation.contractAddress).toString();
+  const calledMethod = invocation.functionName.toString();
 
   if (calledContract !== check.contractId) {
     return { ok: false, status: 422, reason: "Transaction targets a different contract" };
@@ -196,7 +197,7 @@ export async function verifyContractInvocation(
   }
 
   const returnValue = lookup.returnValue
-    ? scValToNative(xdr.ScVal.fromXDR(lookup.returnValue, "base64"))
+    ? scValToNative(xdr.ScVal.fromXdr(lookup.returnValue, "base64"))
     : null;
 
   return { ok: true, returnValue };
@@ -365,7 +366,6 @@ export async function setPoolConfigOnchain(
   const contractId = pooledLendingContractId();
   if (!contractId) throw new OnchainConfigError("NEXT_PUBLIC_POOLED_LENDING_CONTRACT_ID is not configured");
   const signer = requireAdminSigner();
-  // ScMap keys must be sorted.
   const entries: Array<[string, number]> = [
     ["base_rate_bps", config.baseRateBps],
     ["jump_multiplier_bps", config.jumpMultiplierBps],
@@ -373,7 +373,7 @@ export async function setPoolConfigOnchain(
     ["multiplier_per_slope_bps", config.multiplierPerSlopeBps],
     ["reserve_factor_bps", config.reserveFactorBps],
   ];
-  const encoded = xdr.ScVal.scvMap(
+  const encoded = scvSortedMap(
     entries.map(([key, value]) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val: u32(value) })),
   );
   const { hash } = await invokeSigned({

@@ -2376,6 +2376,7 @@ name = "zk-credit-verifier"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
+ "multisig-admin",
  "soroban-sdk",
 ]
 

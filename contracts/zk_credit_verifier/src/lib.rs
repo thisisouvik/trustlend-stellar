@@ -2,10 +2,15 @@
 
 use soroban_sdk::{
     contract, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env,
-    String,
+    String, Symbol, Vec,
 };
 
 mod events;
+mod groth16;
+
+pub use groth16::{
+    Groth16CreditClaim, Groth16Proof, Groth16PublicInputs, Groth16VerificationKey,
+};
 
 /// Version of the `ZkProofStatement` layout providers sign. Bump it whenever
 /// the statement changes so old signatures can never verify against a new
@@ -91,6 +96,9 @@ pub enum DataKey {
     /// Record per borrower: BorrowerRecord(Address) -> ZkVerificationRecord
     BorrowerRecord(Address),
     TotalVerifications,
+    Groth16Multisig,
+    Groth16KeyApproved(BytesN<32>),
+    Groth16Key(BytesN<32>),
 }
 
 #[contract]
@@ -164,32 +172,15 @@ impl ZkCreditVerifierContract {
         let _guard = runtime::lock(&env);
         borrower.require_auth();
 
-        // 1. Check expiration
         let current_time = env.ledger().timestamp();
-        if proof.expiration < current_time {
-            panic!("ZK Proof has expired");
-        }
+        Self::validate_claim(&env, &proof.nullifier, proof.expiration, proof.target_tier, current_time);
 
-        // 2. Prevent replay attacks: ensure nullifier has not been spent
-        let nullifier_key = DataKey::Nullifier(proof.nullifier.clone());
-        if runtime::persistent(&env).has(&nullifier_key) {
-            panic!("Nullifier already spent");
-        }
-
-        // 3. Verify ZK Provider authorization
         let provider_key = DataKey::ProviderKey(proof.provider_id.clone());
         let pubkey_hash: BytesN<32> = match env.storage().instance().get(&provider_key) {
             Some(hash) => hash,
             None => panic!("Unregistered ZK proof provider"),
         };
 
-        // 4. Validate tier parameters (1..=4)
-        if proof.target_tier < 1 || proof.target_tier > 4 {
-            panic!("Invalid ZK target tier");
-        }
-
-        // 5. Cryptographic proof validation (Issue #336)
-        // 5a. The presented key must be the one registered for this provider.
         let presented_key_hash: BytesN<32> = env
             .crypto()
             .sha256(&Bytes::from(proof.provider_public_key.clone()))
@@ -206,42 +197,119 @@ impl ZkCreditVerifierContract {
             &proof.proof_bytes,
         );
 
-        // 6. Mark nullifier as spent in persistent storage
-        runtime::persistent(&env).set(&nullifier_key, &true);
-
-        // 7. Store borrower ZK record
-        let record = ZkVerificationRecord {
-            borrower: borrower.clone(),
-            provider_id: proof.provider_id.clone(),
-            min_score_threshold: proof.min_score_threshold,
-            tier_granted: proof.target_tier,
-            nullifier: proof.nullifier.clone(),
-            verified_at: current_time,
-        };
-
-        let borrower_key = DataKey::BorrowerRecord(borrower.clone());
-        runtime::persistent(&env).set(&borrower_key, &record);
-
-        // 8. Increment total verification count
-        let count: u32 = env
-            .storage()
-            .instance()
-            .get(&DataKey::TotalVerifications)
-            .unwrap_or(0);
-        env.storage()
-            .instance()
-            .set(&DataKey::TotalVerifications, &(count + 1));
-
-        // 9. Publish event
-        events::ProofVerified {
+        Self::record_verification(&env, ZkVerificationRecord {
             borrower,
             provider_id: proof.provider_id,
             min_score_threshold: proof.min_score_threshold,
-            target_tier: proof.target_tier,
-        }
-        .publish(&env);
+            tier_granted: proof.target_tier,
+            nullifier: proof.nullifier,
+            verified_at: current_time,
+        })
+    }
 
-        record
+    /// Link the TrustLend multisig contract once. Its signer and threshold
+    /// changes are managed through its own proposals after linking.
+    pub fn set_groth16_multisig(env: Env, admin: Address, multisig: Address) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
+        admin.require_auth();
+        Self::assert_admin(&env, &admin);
+        assert!(
+            !env.storage().instance().has(&DataKey::Groth16Multisig),
+            "Groth16 multisig already set"
+        );
+        let threshold: u32 = env.invoke_contract(
+            &multisig,
+            &Symbol::new(&env, "get_threshold"),
+            Vec::new(&env),
+        );
+        assert!(threshold >= 2, "Groth16 requires at least two signers");
+        env.storage().instance().set(&DataKey::Groth16Multisig, &multisig);
+    }
+
+    /// Enable a key digest or revoke both the approval and its stored key.
+    /// Only the linked multisig contract can authorize this call.
+    pub fn set_groth16_key_approval(
+        env: Env,
+        multisig: Address,
+        key_hash: BytesN<32>,
+        approved: bool,
+    ) {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
+        let configured: Address = env.storage().instance().get(&DataKey::Groth16Multisig)
+            .expect("Groth16 multisig is not configured");
+        assert!(multisig == configured, "Unauthorised Groth16 multisig");
+        multisig.require_auth();
+
+        let approval = DataKey::Groth16KeyApproved(key_hash.clone());
+        if approved {
+            runtime::persistent(&env).set(&approval, &true);
+        } else {
+            env.storage().persistent().remove(&approval);
+            env.storage().persistent().remove(&DataKey::Groth16Key(key_hash.clone()));
+        }
+        events::Groth16KeyApproval { key_hash, approved }.publish(&env);
+    }
+
+    /// Upload the exact key approved by the multisig. The digest commits to
+    /// every point, so anyone can perform this step.
+    pub fn register_groth16_key(env: Env, key: Groth16VerificationKey) -> BytesN<32> {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
+        let hash = groth16::key_hash(&env, key.clone());
+        assert!(
+            runtime::persistent(&env).has(&DataKey::Groth16KeyApproved(hash.clone())),
+            "Groth16 key has not been approved"
+        );
+        let storage_key = DataKey::Groth16Key(hash.clone());
+        if !runtime::persistent(&env).has(&storage_key) {
+            groth16::validate_key(&env, &key);
+            runtime::persistent(&env).set(&storage_key, &key);
+        }
+        hash
+    }
+
+    /// SHA-256 of the key's ScVal XDR, used in the multisig proposal.
+    pub fn groth16_key_hash(env: Env, key: Groth16VerificationKey) -> BytesN<32> {
+        groth16::key_hash(&env, key)
+    }
+
+    /// Return the two field elements the prover's circuit must bind, high limb first.
+    pub fn groth16_public_inputs(
+        env: Env,
+        borrower: Address,
+        claim: Groth16CreditClaim,
+    ) -> Groth16PublicInputs {
+        groth16::public_inputs(&env, borrower, claim)
+    }
+
+    /// Verify a Groth16 proof for an approved circuit, then record the tier.
+    pub fn verify_groth16_credit_proof(
+        env: Env,
+        borrower: Address,
+        claim: Groth16CreditClaim,
+        proof: Groth16Proof,
+    ) -> ZkVerificationRecord {
+        runtime::extend_instance(&env);
+        let _guard = runtime::lock(&env);
+        borrower.require_auth();
+        let current_time = env.ledger().timestamp();
+        Self::validate_claim(&env, &claim.nullifier, claim.expiration, claim.target_tier, current_time);
+
+        let key = runtime::persistent(&env).get(&DataKey::Groth16Key(claim.key_hash.clone()))
+            .expect("Groth16 key is not registered");
+        let inputs = groth16::public_inputs(&env, borrower.clone(), claim.clone());
+        assert!(groth16::verify(&env, key, inputs, proof), "Invalid Groth16 proof");
+
+        Self::record_verification(&env, ZkVerificationRecord {
+            borrower,
+            provider_id: String::from_str(&env, "groth16"),
+            min_score_threshold: claim.min_score_threshold,
+            tier_granted: claim.target_tier,
+            nullifier: claim.nullifier,
+            verified_at: current_time,
+        })
     }
 
     /// Retrieve verified ZK record for a borrower.
@@ -267,6 +335,39 @@ impl ZkCreditVerifierContract {
             .instance()
             .get(&DataKey::Admin)
             .expect("Contract not initialised")
+    }
+
+    fn validate_claim(
+        env: &Env,
+        nullifier: &BytesN<32>,
+        expiration: u64,
+        target_tier: u32,
+        current_time: u64,
+    ) {
+        assert!(expiration >= current_time, "ZK Proof has expired");
+        assert!(
+            !runtime::persistent(env).has(&DataKey::Nullifier(nullifier.clone())),
+            "Nullifier already spent"
+        );
+        assert!((1..=4).contains(&target_tier), "Invalid ZK target tier");
+    }
+
+    fn record_verification(env: &Env, record: ZkVerificationRecord) -> ZkVerificationRecord {
+        let storage = runtime::persistent(env);
+        storage.set(&DataKey::Nullifier(record.nullifier.clone()), &true);
+        storage.set(&DataKey::BorrowerRecord(record.borrower.clone()), &record);
+
+        let count = Self::get_total_verifications(env.clone());
+        env.storage().instance().set(&DataKey::TotalVerifications, &(count + 1));
+        events::ProofVerified {
+            borrower: record.borrower.clone(),
+            provider_id: record.provider_id.clone(),
+            min_score_threshold: record.min_score_threshold,
+            target_tier: record.tier_granted,
+        }
+        .publish(env);
+
+        record
     }
 
     fn statement_digest(env: &Env, borrower: &Address, proof: &ZkProofPayload) -> BytesN<32> {

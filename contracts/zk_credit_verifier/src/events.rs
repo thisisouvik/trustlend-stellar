@@ -13,3 +13,9 @@ pub struct ProofVerified {
     pub min_score_threshold: u32,
     pub target_tier: u32,
 }
+
+#[contractevent(topics = ["zk_key", "approval"], data_format = "vec")]
+pub struct Groth16KeyApproval {
+    pub key_hash: BytesN<32>,
+    pub approved: bool,
+}

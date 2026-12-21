@@ -468,3 +468,170 @@ fn test_constructor_initializes_and_cannot_be_reinvoked() {
     }
     assert_eq!(client.get_admin(), admin);
 }
+
+
+// BN254 generator in the host's uncompressed Ethereum encoding.
+fn g2_generator(env: &Env) -> BytesN<128> {
+    BytesN::from_array(env, &[
+        0x19, 0x8e, 0x93, 0x93, 0x92, 0x0d, 0x48, 0x3a, 0x72, 0x60, 0xbf, 0xb7, 0x31, 0xfb, 0x5d, 0x25,
+        0xf1, 0xaa, 0x49, 0x33, 0x35, 0xa9, 0xe7, 0x12, 0x97, 0xe4, 0x85, 0xb7, 0xae, 0xf3, 0x12, 0xc2,
+        0x18, 0x00, 0xde, 0xef, 0x12, 0x1f, 0x1e, 0x76, 0x42, 0x6a, 0x00, 0x66, 0x5e, 0x5c, 0x44, 0x79,
+        0x67, 0x43, 0x22, 0xd4, 0xf7, 0x5e, 0xda, 0xdd, 0x46, 0xde, 0xbd, 0x5c, 0xd9, 0x92, 0xf6, 0xed,
+        0x09, 0x06, 0x89, 0xd0, 0x58, 0x5f, 0xf0, 0x75, 0xec, 0x9e, 0x99, 0xad, 0x69, 0x0c, 0x33, 0x95,
+        0xbc, 0x4b, 0x31, 0x33, 0x70, 0xb3, 0x8e, 0xf3, 0x55, 0xac, 0xda, 0xdc, 0xd1, 0x22, 0x97, 0x5b,
+        0x12, 0xc8, 0x5e, 0xa5, 0xdb, 0x8c, 0x6d, 0xeb, 0x4a, 0xab, 0x71, 0x80, 0x8d, 0xcb, 0x40, 0x8f,
+        0xe3, 0xd1, 0xe7, 0x69, 0x0c, 0x43, 0xd3, 0x7b, 0x4c, 0xe6, 0xcc, 0x01, 0x66, 0xfa, 0x7d, 0xaa,
+    ])
+}
+
+fn scalar(env: &Env, n: u32) -> soroban_sdk::crypto::bn254::Bn254Fr {
+    soroban_sdk::crypto::bn254::Bn254Fr::from_u256(soroban_sdk::U256::from_u32(env, n))
+}
+
+fn g1_multiple(
+    env: &Env,
+    amount: &soroban_sdk::crypto::bn254::Bn254Fr,
+) -> BytesN<64> {
+    use soroban_sdk::crypto::bn254::Bn254G1Affine;
+
+    let mut generator = [0; 64];
+    generator[31] = 1;
+    generator[63] = 2;
+    env.crypto()
+        .bn254()
+        .g1_mul(&Bn254G1Affine::from_bytes(BytesN::from_array(env, &generator)), amount)
+        .to_bytes()
+}
+
+fn test_verification_key(env: &Env) -> Groth16VerificationKey {
+    let g2 = g2_generator(env);
+    Groth16VerificationKey {
+        alpha: g1_multiple(env, &scalar(env, 2)),
+        beta: g2.clone(),
+        gamma: g2.clone(),
+        delta: g2,
+        ic0: g1_multiple(env, &scalar(env, 3)),
+        ic1: g1_multiple(env, &scalar(env, 5)),
+        ic2: g1_multiple(env, &scalar(env, 7)),
+    }
+}
+
+fn test_pairing_vector(env: &Env, inputs: Groth16PublicInputs) -> Groth16Proof {
+    use soroban_sdk::crypto::bn254::Bn254Fr;
+
+    // Test-only algebraic vector with public point multipliers. Exercises
+    // both digest limbs and all four pairings without a production circuit.
+    let high = Bn254Fr::from_u256(inputs.digest_hi);
+    let low = Bn254Fr::from_u256(inputs.digest_lo);
+    let a = scalar(env, 2 + 3 + 11) + scalar(env, 5) * high + scalar(env, 7) * low;
+    Groth16Proof {
+        a: g1_multiple(env, &a),
+        b: g2_generator(env),
+        c: g1_multiple(env, &scalar(env, 11)),
+    }
+}
+
+fn setup_groth16() -> (Env, Address, ZkCreditVerifierContractClient<'static>, Groth16CreditClaim) {
+    use multisig_admin::{AdminAction, MultiSigAdminContract, MultiSigAdminContractClient};
+
+    let (env, admin, verifier) = setup_test();
+    let signer1 = Address::generate(&env);
+    let signer2 = Address::generate(&env);
+    let multisig_id = env.register(
+        MultiSigAdminContract,
+        (soroban_sdk::vec![&env, signer1.clone(), signer2.clone()], 2u32),
+    );
+    let multisig = MultiSigAdminContractClient::new(&env, &multisig_id);
+    verifier.set_groth16_multisig(&admin, &multisig_id);
+    let key = test_verification_key(&env);
+    let key_hash = verifier.groth16_key_hash(&key);
+    assert!(verifier.try_register_groth16_key(&key).is_err());
+    assert!(verifier.try_set_groth16_key_approval(&admin, &key_hash, &true).is_err());
+
+    let proposal = multisig.propose(
+        &signer1,
+        &AdminAction::SetGroth16KeyApproval(verifier.address.clone(), key_hash.clone(), true),
+    );
+    assert!(multisig.try_execute(&proposal).is_err());
+    multisig.approve(&signer2, &proposal);
+    // Clear mock authorization. The multisig's direct invocation is the
+    // authorization for the verifier to accept its approval.
+    env.set_auths(&[]);
+    multisig.execute(&proposal);
+    assert_eq!(verifier.register_groth16_key(&key), key_hash);
+    env.mock_all_auths();
+
+    let borrower = Address::generate(&env);
+    let claim = Groth16CreditClaim {
+        key_hash,
+        nullifier: BytesN::from_array(&env, &[42; 32]),
+        min_score_threshold: 750,
+        target_tier: 3,
+        expiration: env.ledger().timestamp() + 60,
+    };
+    (env, borrower, verifier, claim)
+}
+
+#[test]
+fn groth16_records_tier_and_rejects_replayed_nullifier() {
+    let (env, borrower, verifier, claim) = setup_groth16();
+    let proof = test_pairing_vector(&env, verifier.groth16_public_inputs(&borrower, &claim));
+
+    let record = verifier.verify_groth16_credit_proof(&borrower, &claim, &proof);
+    assert_eq!(record.borrower, borrower);
+    assert_eq!(record.tier_granted, claim.target_tier);
+    assert_eq!(record.provider_id, String::from_str(&env, "groth16"));
+    assert!(verifier.is_nullifier_used(&claim.nullifier));
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &claim, &proof).is_err());
+    assert_eq!(verifier.get_total_verifications(), 1);
+}
+
+#[test]
+fn groth16_rejects_tampered_claim_and_invalid_pairing() {
+    let (env, borrower, verifier, claim) = setup_groth16();
+    let proof = test_pairing_vector(&env, verifier.groth16_public_inputs(&borrower, &claim));
+
+    let mut changed = claim.clone();
+    changed.target_tier += 1;
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &changed, &proof).is_err());
+    changed = claim.clone();
+    changed.nullifier = BytesN::from_array(&env, &[99; 32]);
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &changed, &proof).is_err());
+    changed = claim.clone();
+    changed.expiration += 1;
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &changed, &proof).is_err());
+    changed = claim.clone();
+    changed.min_score_threshold += 1;
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &changed, &proof).is_err());
+
+    let mut bad_proof = proof;
+    bad_proof.c = g1_multiple(&env, &scalar(&env, 13));
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &claim, &bad_proof).is_err());
+    bad_proof.b = BytesN::from_array(&env, &[0; 128]);
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &claim, &bad_proof).is_err());
+    assert!(!verifier.is_nullifier_used(&claim.nullifier));
+    assert_eq!(verifier.get_total_verifications(), 0);
+}
+
+#[test]
+fn groth16_binds_borrower_network_and_verifier_and_checks_expiry() {
+    let (env, borrower, verifier, claim) = setup_groth16();
+    let original_inputs = verifier.groth16_public_inputs(&borrower, &claim);
+    let proof = test_pairing_vector(&env, original_inputs.clone());
+
+    let other_borrower = Address::generate(&env);
+    assert!(verifier.try_verify_groth16_credit_proof(&other_borrower, &claim, &proof).is_err());
+
+    let admin = Address::generate(&env);
+    let other_id = env.register(ZkCreditVerifierContract, (&admin,));
+    let other = ZkCreditVerifierContractClient::new(&env, &other_id);
+    let other_inputs = other.groth16_public_inputs(&borrower, &claim);
+    assert!(!groth16::verify(&env, test_verification_key(&env), other_inputs, proof.clone()));
+
+    env.ledger().set_network_id([7; 32]);
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &claim, &proof).is_err());
+    let proof = test_pairing_vector(&env, verifier.groth16_public_inputs(&borrower, &claim));
+    env.ledger().set_timestamp(claim.expiration + 1);
+    assert!(verifier.try_verify_groth16_credit_proof(&borrower, &claim, &proof).is_err());
+    assert!(!verifier.is_nullifier_used(&claim.nullifier));
+}

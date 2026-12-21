@@ -72,6 +72,8 @@ pub enum AdminAction {
     SetThreshold(u32),
     /// Upgrade another contract via cross-contract call. Fields: `(target, new_wasm_hash)`.
     UpgradeContract(Address, BytesN<32>),
+    /// Approve or revoke a Groth16 key. Fields: (verifier, key_hash, approved).
+    SetGroth16KeyApproval(Address, BytesN<32>, bool),
 }
 
 #[contracttype]
@@ -298,6 +300,15 @@ impl MultiSigAdminContract {
             panic!("Insufficient approvals to execute this proposal");
         }
 
+        if matches!(proposal.action, AdminAction::SetGroth16KeyApproval(..)) {
+            let signers = Self::signers(&env);
+            let active_approvals = proposal.approvals.iter().filter(|who| signers.contains(who)).count();
+            assert!(
+                active_approvals >= threshold.max(2) as usize,
+                "Groth16 requires approvals from at least two current signers"
+            );
+        }
+
         Self::dispatch(&env, &proposal.action);
 
         proposal.status = ProposalStatus::Executed;
@@ -375,6 +386,10 @@ impl MultiSigAdminContract {
             AdminAction::UpgradeContract(target, new_wasm_hash) => {
                 let args: Vec<Val> = vec![env, me.into_val(env), new_wasm_hash.into_val(env)];
                 env.invoke_contract::<()>(target, &Symbol::new(env, "upgrade"), args);
+            }
+            AdminAction::SetGroth16KeyApproval(target, key_hash, approved) => {
+                let args: Vec<Val> = vec![env, me.into_val(env), key_hash.into_val(env), approved.into_val(env)];
+                env.invoke_contract::<()>(target, &Symbol::new(env, "set_groth16_key_approval"), args);
             }
             AdminAction::AddSigner(new_signer) => Self::do_add_signer(env, new_signer.clone()),
             AdminAction::RemoveSigner(signer) => Self::do_remove_signer(env, signer.clone()),

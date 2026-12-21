@@ -6,7 +6,6 @@ import { Loader2, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { SimulationPreview } from "@/components/ui/SimulationPreview";
 import { simulatePreview } from "@/lib/stellar/simulation";
 import type { SimulationResult } from "@/lib/stellar/simulation";
-import { FocusTrap } from "@/components/ui/FocusTrap";
 
 // ─── Action item descriptor ────────────────────────────────────────────────
 
@@ -68,7 +67,6 @@ export function ConfirmTransactionModal({
     ? Object.entries(action.details)
     : [];
   const mountedRef = useRef(true);
-  const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
   // Close on Escape key

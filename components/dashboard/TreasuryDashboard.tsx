@@ -6,7 +6,6 @@ import {
   TrendingUp,
   ShieldCheck,
   Building2,
-  CheckCircle2,
   DollarSign,
   Users,
   Lock,

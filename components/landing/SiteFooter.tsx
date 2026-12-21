@@ -11,7 +11,7 @@ interface SiteFooterProps {
 const REPO_URL = "https://github.com/thisisouvik/trustlend-stellar";
 
 export function SiteFooter({ links }: SiteFooterProps) {
-  const year = new Date().getFullYear();
+  const year = new Date().getUTCFullYear();
   return (
     <footer className="border-t border-border bg-surface">
       <div className="crypto-container grid gap-10 py-14 md:grid-cols-[1.4fr_1fr_1fr]">

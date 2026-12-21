@@ -170,6 +170,7 @@ export function HowItWorksSection({ steps, isAuthenticated }: HowItWorksSectionP
 /* ── Illustrations ───────────────────────────────────────────────────────── */
 
 const PULSE = {
+  initial: { opacity: 1 },
   animate: { opacity: [0.35, 1, 0.35] },
   transition: { duration: 2.4, repeat: Infinity, ease: "easeInOut" as const },
 };
@@ -182,7 +183,7 @@ function StepVisual({
   animate: boolean;
 }) {
   // Reduced motion still gets the diagram, just held still at full opacity.
-  const pulse = animate ? PULSE : { animate: { opacity: 1 } };
+  const pulse = animate ? PULSE : { initial: { opacity: 1 }, animate: { opacity: 1 } };
 
   return (
     <div className="relative rounded-lg bg-bg-subtle p-4" aria-hidden="true">

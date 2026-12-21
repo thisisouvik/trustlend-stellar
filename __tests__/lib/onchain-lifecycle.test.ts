@@ -13,6 +13,7 @@ import {
   Keypair,
   Operation,
   TransactionBuilder,
+  scValToNative,
   nativeToScVal,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -193,8 +194,9 @@ describe("encodeLoanRequestInput", () => {
       rateModel: "Floating",
       reputationTier: "Silver",
     });
-    const map = scval.map()!;
-    const keys = map.map((entry) => entry.key().sym().toString());
+    if (scval.type !== "scvMap" || !scval.map) throw new Error("Expected a loan map");
+    const map = scval.map;
+    const keys = map.map(entry => scValToNative(entry.key));
     expect(keys).toEqual([
       "amount",
       "collateral_entries",
@@ -204,13 +206,14 @@ describe("encodeLoanRequestInput", () => {
       "rate_model",
       "reputation_tier",
     ]);
-    const tier = map[6].val();
-    expect(tier.u32()).toBe(REPUTATION_TIER_INDEX.Silver);
-    const rateModel = map[5].val().vec()!;
-    expect(rateModel[0].sym().toString()).toBe("Floating");
-    const entries = map[1].val().vec()!;
-    expect(entries).toHaveLength(1);
-    expect(entries[0].map()!.map((e) => e.key().sym().toString())).toEqual(["amount", "asset"]);
+    expect(map[6].val).toEqual(xdr.ScVal.scvU32(REPUTATION_TIER_INDEX.Silver));
+    expect(map[5].val).toEqual(xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Floating")]));
+    const collateral = map[1].val;
+    if (collateral.type !== "scvVec" || !collateral.vec) throw new Error("Expected collateral");
+    expect(collateral.vec).toHaveLength(1);
+    const entry = collateral.vec[0];
+    if (entry.type !== "scvMap" || !entry.map) throw new Error("Expected collateral map");
+    expect(entry.map.map(e => scValToNative(e.key))).toEqual(["amount", "asset"]);
     // Round-trips through XDR (a malformed struct would throw here).
     expect(xdr.ScVal.fromXdr(scval.toXdr("base64"), "base64").type).toBe("scvMap");
   });

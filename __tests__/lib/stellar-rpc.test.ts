@@ -1,5 +1,5 @@
 import { Account, Keypair, rpc } from "@stellar/stellar-sdk";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { payoutFromPlatformWallet } from "@/lib/stellar/platform-wallet";
 import { accountExists, createRpcServer, PaymentPendingError } from "@/lib/stellar/rpc";
 
@@ -25,7 +25,9 @@ describe("deployment funding check", () => {
     vi.spyOn(server, "getAccount").mockRejectedValue(new Error(`Account not found: ${address}`));
     const lookup = vi.spyOn(server, "getLedgerEntries").mockResolvedValue({ entries: [], latestLedger: 1 });
     await expect(accountExists(server, address)).resolves.toBe(false);
-    expect(lookup.mock.calls[0][0].account().accountId()).toEqual(Keypair.fromPublicKey(address).xdrPublicKey());
+    const key = lookup.mock.calls[0][0];
+    assert(key.type === "account");
+    expect(key.account.accountId).toEqual(Keypair.fromPublicKey(address).xdrPublicKey());
   });
 
   it("does not treat an RPC outage as an unfunded account", async () => {

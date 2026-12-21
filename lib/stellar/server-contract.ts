@@ -159,7 +159,7 @@ export async function getLedgerTimeSecs(): Promise<number> {
     const { closeTime } = await measureRpc("stellar", "getLatestLedger", () => server.getLatestLedger()).catch((error: unknown) => {
       // A newer ledger format can break SDK header decoding. The raw RPC
       // response still carries closeTime separately from the XDR fields.
-      if (error instanceof TypeError && error.message.startsWith("XDR Read Error:")) {
+      if (error instanceof xdr.XdrError) {
         return server._getLatestLedger();
       }
       throw error;

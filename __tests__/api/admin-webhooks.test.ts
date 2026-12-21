@@ -1,11 +1,12 @@
-import { lookup } from "node:dns/promises";
+import type { LookupAddress } from "node:dns";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/admin/webhooks/route";
 import { PATCH } from "@/app/api/admin/webhooks/[id]/route";
 
 const { insert, update } = vi.hoisted(() => ({ insert: vi.fn(), update: vi.fn() }));
-vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
+const lookup = vi.hoisted(() => vi.fn<() => Promise<LookupAddress[]>>());
+vi.mock("node:dns/promises", () => ({ lookup }));
 vi.mock("drizzle-orm", () => ({ desc: vi.fn(), eq: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ enforceRouteRateLimit: vi.fn().mockResolvedValue(null) }));
 vi.mock("@/lib/auth/session", () => ({
@@ -28,7 +29,7 @@ describe("admin webhook URL validation", () => {
         topic: "all",
       }),
     }));
-    expect(response.status).toBe(400);
+    expect(response?.status).toBe(400);
     expect(insert).not.toHaveBeenCalled();
   });
 
@@ -38,7 +39,7 @@ describe("admin webhook URL validation", () => {
       method: "PATCH",
       body: JSON.stringify({ url: "https://example.com/hook" }),
     }), { params: Promise.resolve({ id: "1" }) });
-    expect(response.status).toBe(400);
+    expect(response?.status).toBe(400);
     expect(update).not.toHaveBeenCalled();
   });
 });

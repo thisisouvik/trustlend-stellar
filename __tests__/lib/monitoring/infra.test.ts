@@ -35,7 +35,7 @@ describe("infrastructure metrics", () => {
         "http.route": "/api/admin/kyc/document", "http.method": "GET",
         "http.target": "/api/admin/kyc/document?sig=private-token", "http.status_code": 403,
       },
-    } as ReadableSpan);
+    } as unknown as ReadableSpan);
     const metrics = await generateMetricsResponse();
     expect(metrics).toContain('path="/api/admin/kyc/document"');
     expect(metrics).not.toContain("private-token");

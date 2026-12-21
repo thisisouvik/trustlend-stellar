@@ -204,7 +204,7 @@ async function startListener() {
 
           const amountXLM = typeof amount === "bigint" ? Number(amount) / 10_000_000 : 0;
           if (amountXLM >= LARGE_LOAN_THRESHOLD_XLM) {
-            await dispatchWebhooks("loan_originated", {
+            await dispatchWebhooks(evt.id, "loan_originated", {
               borrower: typeof borrower === "string" ? borrower : "Unknown",
               amountXLM,
             });

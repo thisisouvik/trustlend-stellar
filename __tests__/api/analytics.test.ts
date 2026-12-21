@@ -11,7 +11,7 @@ import { createFakeDb } from "../helpers/fake-db";
 const mockGetDb = vi.fn();
 
 vi.mock("@/lib/db/client", () => ({
-  getReadDb: () => mockGetReadDb(),
+  getDb: () => mockGetDb(),
 }));
 
 vi.mock("@/lib/services/redis", () => ({ redis: null }));
@@ -81,7 +81,7 @@ describe("GET /api/analytics", () => {
 
     expect(response.status).toBe(200);
 
-    expect(mockGetReadDb).toHaveBeenCalledOnce();
+    expect(mockGetDb).toHaveBeenCalledOnce();
     const payload = await response.json();
     expect(payload.success).toBe(true);
     expect(payload.metrics).toMatchObject({

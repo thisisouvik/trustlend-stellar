@@ -1,12 +1,13 @@
 import { EventEmitter } from "node:events";
 import type { IncomingMessage } from "node:http";
 import type { RequestOptions } from "node:https";
-import { lookup } from "node:dns/promises";
+import type { LookupAddress } from "node:dns";
 import { request } from "node:https";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { postWebhook, validateWebhookUrl } from "@/lib/webhooks/destination";
 
-vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
+const lookup = vi.hoisted(() => vi.fn<() => Promise<LookupAddress[]>>());
+vi.mock("node:dns/promises", () => ({ lookup }));
 vi.mock("node:https", () => ({ request: vi.fn() }));
 
 const dns = vi.mocked(lookup);

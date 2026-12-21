@@ -19,7 +19,7 @@ type Status = "idle" | "downloading" | "empty" | "error";
  * read directly under RLS.
  */
 export function TaxReportExportButton({ years, defaultYear }: TaxReportExportButtonProps) {
-  const options = years.length > 0 ? years : [new Date().getFullYear()];
+  const options = years.length > 0 ? years : [new Date().getUTCFullYear()];
   const [year, setYear] = useState<string>(String(defaultYear ?? options[0]));
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");

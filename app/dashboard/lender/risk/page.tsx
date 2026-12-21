@@ -6,6 +6,7 @@ import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import { asc } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { loans as loansTable } from "@/lib/db/schema";
+import { formatDateUtc } from "@/lib/utils/formatting";
 
 export default async function LenderRiskPage() {
   const { user } = await requireAuthenticatedUser("lender");
@@ -52,7 +53,7 @@ export default async function LenderRiskPage() {
                   <td>{String(loan.id).slice(0, 8)}</td>
                   <td>{String(loan.status)}</td>
                   <td>{Number(loan.principalAmount ?? 0).toFixed(2)}</td>
-                  <td>{loan.dueAt ? loan.dueAt.toLocaleDateString() : "-"}</td>
+                  <td>{loan.dueAt ? formatDateUtc(loan.dueAt) : "-"}</td>
                 </tr>
               ))
             )}

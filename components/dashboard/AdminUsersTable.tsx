@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { kycBadgeTone, riskBadgeTone, type StatusTone } from "@/lib/dashboard/admin-users";
+import { formatDateUtc } from "@/lib/utils/formatting";
 
 export interface AdminUserRow {
   id: unknown;
@@ -80,7 +81,7 @@ export function AdminUsersTable({
                 <td>{String(p.full_name || "Unknown")}</td>
                 <td><StatusBadge kind="kyc" status={p.kyc_status} tone={kycBadgeTone(p.kyc_status)} /></td>
                 <td><StatusBadge kind="risk" status={p.risk_status} tone={riskBadgeTone(p.risk_status)} /></td>
-                <td>{p.created_at ? new Date(String(p.created_at)).toLocaleDateString() : "-"}</td>
+                <td>{p.created_at ? formatDateUtc(String(p.created_at)) : "-"}</td>
               </tr>
             ))
           )}

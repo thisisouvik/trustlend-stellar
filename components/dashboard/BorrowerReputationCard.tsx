@@ -1,7 +1,7 @@
 "use client";
 
 import { BorrowerReputationResult } from "@/lib/reputation/scoring";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc } from "@/lib/utils/formatting";
 
 interface BorrowerReputationCardProps {
   reputation: BorrowerReputationResult;
@@ -117,7 +117,7 @@ export function BorrowerReputationCard({
 
         {updatedAt && (
           <span style={{ fontSize: "0.75rem", color: "var(--fg-subtle)" }}>
-            Last computed: {new Date(updatedAt).toLocaleDateString()}
+            Last computed: {formatDateUtc(updatedAt)}
           </span>
         )}
       </div>

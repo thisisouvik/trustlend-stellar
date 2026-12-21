@@ -24,7 +24,7 @@ import {
   estimateLenderEarnings,
   type LenderTier,
 } from "@/lib/dashboard/lender-earnings";
-import { formatCurrency, formatXlmPrecise } from "@/lib/utils/formatting";
+import { formatCurrency, formatNumber, formatXlmPrecise } from "@/lib/utils/formatting";
 
 interface LenderEarningsEstimatorProps {
   /** Pool APR in bps the forecast starts from — the best active pool rate. */
@@ -109,7 +109,7 @@ export function LenderEarningsEstimator({
     },
     {
       label: "Reputation Points Gained",
-      value: `+${estimate.reputationPoints.toLocaleString()} pts`,
+      value: `+${formatNumber(estimate.reputationPoints)} pts`,
       hint: `Over ${estimate.durationDays} days at ${estimate.tierConfig.multiplier.toFixed(2)}x`,
     },
   ];
@@ -173,11 +173,11 @@ export function LenderEarningsEstimator({
               }}
               style={{ "--fill": `${trackPct(depositXlm, MIN_DEPOSIT_XLM, MAX_DEPOSIT_XLM)}%` } as CSSProperties}
               aria-label="Deposit amount slider"
-              aria-valuetext={`${depositXlm.toLocaleString()} XLM`}
+              aria-valuetext={`${formatNumber(depositXlm)} XLM`}
             />
             <div className="lender-estimator__scale">
-              <span>{MIN_DEPOSIT_XLM.toLocaleString()}</span>
-              <span>{MAX_DEPOSIT_XLM.toLocaleString()} XLM</span>
+              <span>{formatNumber(MIN_DEPOSIT_XLM)}</span>
+              <span>{formatNumber(MAX_DEPOSIT_XLM)} XLM</span>
             </div>
           </div>
 

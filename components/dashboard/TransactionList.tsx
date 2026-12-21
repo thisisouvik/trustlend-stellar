@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateTimeUtc } from "@/lib/utils/formatting";
 import { buildStellarTxVerificationUrl, isLikelyTxHash } from "@/lib/stellar/explorer";
 
 interface Transaction {
@@ -173,7 +173,7 @@ export function TransactionList({
               >
                 Loan #{tx.loanId.slice(0, 8)}
                 {" · "}
-                {tx.date ? new Date(tx.date).toLocaleString() : "—"}
+                {tx.date ? formatDateTimeUtc(tx.date) : "—"}
               </p>
             </div>
 

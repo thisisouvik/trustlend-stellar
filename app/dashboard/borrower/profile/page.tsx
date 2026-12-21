@@ -357,6 +357,7 @@ export default async function BorrowerProfilePage() {
                       month: "short",
                       day: "numeric",
                       year: "numeric",
+                      timeZone: "UTC",
                     })}
                   </p>
                 )}
@@ -493,6 +494,7 @@ export default async function BorrowerProfilePage() {
                     ? new Date(user.createdAt).toLocaleDateString("en-US", {
                         month: "long",
                         year: "numeric",
+                        timeZone: "UTC",
                       })
                     : "—"}
                 </strong>

@@ -113,7 +113,7 @@ export default async function LenderProfilePage() {
                 </p>
                 {profile?.kyc_submitted_at && (
                   <p style={{ fontSize: "0.75rem", color: "var(--fg-subtle)", marginTop: "0.35rem" }}>
-                    Submitted: {new Date(String(profile.kyc_submitted_at)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                    Submitted: {new Date(String(profile.kyc_submitted_at)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}
                   </p>
                 )}
               </div>
@@ -157,7 +157,7 @@ export default async function LenderProfilePage() {
               <li>
                 <span>Member Since</span>
                 <strong style={{ fontSize: "0.82rem" }}>
-                  {user.createdAt ? new Date(user.createdAt).toLocaleDateString("en-US", { month: "long", year: "numeric" }) : "—"}
+                  {user.createdAt ? new Date(user.createdAt).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) : "—"}
                 </strong>
               </li>
             </ul>

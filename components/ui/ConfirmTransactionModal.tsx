@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 
 import { Loader2, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
+import { formatNumber } from "@/lib/utils/formatting";
 import { SimulationPreview } from "@/components/ui/SimulationPreview";
 import { simulatePreview } from "@/lib/stellar/simulation";
 import type { SimulationResult } from "@/lib/stellar/simulation";
@@ -45,7 +46,7 @@ function normalizeValue(val: string | number | bigint): string {
     return val.toString();
   }
   if (typeof val === "number") {
-    return val.toLocaleString();
+    return formatNumber(val);
   }
   return val;
 }

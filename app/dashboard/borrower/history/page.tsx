@@ -6,7 +6,7 @@ import { metaString } from "@/lib/db/metadata";
 import { getBorrowerLoans, getLedgerByRef, getProfile, getRepaymentsForLoans } from "@/lib/db/queries";
 import { borrowerNavLinks } from "@/lib/dashboard/borrower-links";
 import { ExportCsvButton } from "@/components/dashboard/ExportCsvButton";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateTimeUtc } from "@/lib/utils/formatting";
 import { BorrowerHistoryClient } from "./client";
 
 export default async function BorrowerHistoryPage() {
@@ -142,7 +142,7 @@ export default async function BorrowerHistoryPage() {
       "Loan ID": tx.loanId,
       "Amount": tx.amount.toFixed(2),
       "Currency": "XLM",
-      "Date": tx.date ? new Date(tx.date).toLocaleString() : "",
+      "Date": tx.date ? formatDateTimeUtc(tx.date) : "",
       "Loan Status": tx.loanStatus || "—",
       "Stellar Tx Hash": tx.txHash,
     };

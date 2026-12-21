@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { AlertTriangle, Cpu, Database, PenLine } from "lucide-react";
+import { formatNumber } from "@/lib/utils/formatting";
 import type { SimulationResult } from "@/lib/stellar/simulation";
 import { Progress } from "@/components/ui/progress";
 
@@ -39,7 +40,7 @@ function AnimatedValue({ value, suffix = "" }: { value: number; suffix?: string 
 
   return (
     <span className="font-mono [font-variant-numeric:tabular-nums_slashed-zero]">
-      {display.toLocaleString()}
+      {formatNumber(display)}
       {suffix}
     </span>
   );
@@ -154,14 +155,14 @@ export function SimulationPreview({ result, loading, methodLabel }: SimulationPr
         <div>
           <div className="mb-1 flex justify-between font-mono text-[11px] text-fg-muted [font-variant-numeric:tabular-nums]">
             <span>CPU budget</span>
-            <span>{result.resources.instructions.toLocaleString()} / 10M</span>
+            <span>{formatNumber(result.resources.instructions)} / 10M</span>
           </div>
           <Progress value={instPct} className="h-1.5" />
         </div>
         <div>
           <div className="mb-1 flex justify-between font-mono text-[11px] text-fg-muted [font-variant-numeric:tabular-nums]">
             <span>Ledger I/O</span>
-            <span>{(result.resources.readBytes + result.resources.writeBytes).toLocaleString()} B / 200KB</span>
+            <span>{formatNumber(result.resources.readBytes + result.resources.writeBytes)} B / 200KB</span>
           </div>
           <Progress value={memPct} className="h-1.5" />
         </div>

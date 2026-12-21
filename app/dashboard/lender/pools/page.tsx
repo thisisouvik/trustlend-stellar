@@ -12,7 +12,7 @@ import { metaString } from "@/lib/db/metadata";
 import { ledgerToRow, poolToRow, positionToRow } from "@/lib/db/rows";
 import { ledgerTransactions, lendingPools, poolPositions, profiles } from "@/lib/db/schema";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
-import { formatCurrency, formatXlmPrecise } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc, formatXlmPrecise } from "@/lib/utils/formatting";
 import {
   isLikelyTxHash,
   buildStellarTxVerificationUrl,
@@ -108,7 +108,7 @@ export default async function LenderPoolsPage() {
           return {
             label: `Account Value on ${
               p.opened_at
-                ? new Date(String(p.opened_at)).toLocaleDateString()
+                ? formatDateUtc(String(p.opened_at))
                 : "Active"
             }`,
             value: cumulativeValue,
@@ -550,9 +550,7 @@ export default async function LenderPoolsPage() {
                       <tr key={String(tx.id)}>
                         <td style={{ opacity: 0.8, fontSize: "0.85rem" }}>
                           {tx.created_at
-                            ? new Date(
-                                String(tx.created_at),
-                              ).toLocaleDateString()
+                            ? formatDateUtc(String(tx.created_at))
                             : "—"}
                         </td>
                         <td>

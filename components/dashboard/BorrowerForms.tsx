@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc } from "@/lib/utils/formatting";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { TermTooltip } from "@/components/ui/TermTooltip";
 import { FundingProgressBar } from "@/components/ui/FundingProgressBar";
@@ -928,7 +928,7 @@ export function BorrowerForms({
                   >
                     Requested{" "}
                     {loan.created_at
-                      ? new Date(String(loan.created_at)).toLocaleDateString()
+                      ? formatDateUtc(String(loan.created_at))
                       : "recently"}
                   </p>
                 </div>
@@ -996,9 +996,7 @@ export function BorrowerForms({
             <p className="workspace-card-copy">
               Next due:{" "}
               {selectedRepaymentLoan.due_at
-                ? new Date(
-                    String(selectedRepaymentLoan.due_at)
-                  ).toLocaleDateString()
+                ? formatDateUtc(String(selectedRepaymentLoan.due_at))
                 : "-"}
             </p>
             <RepaymentForm

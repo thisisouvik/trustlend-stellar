@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { formatDateUtc } from "@/lib/utils/formatting";
 
 interface ReferralRow {
   id: string;
@@ -240,7 +241,7 @@ export function ReferralWidget() {
                 <tr key={r.id}>
                   <td>
                     {r.invitedAt
-                      ? new Date(r.invitedAt).toLocaleDateString()
+                      ? formatDateUtc(r.invitedAt)
                       : "—"}
                   </td>
                   <td>

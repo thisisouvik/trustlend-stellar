@@ -8,6 +8,7 @@ import { readMetadata } from "@/lib/db/metadata";
 import { ledgerToRow } from "@/lib/db/rows";
 import { ledgerTransactions } from "@/lib/db/schema";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
+import { formatDateTimeUtc } from "@/lib/utils/formatting";
 import { ExportCsvButton } from "@/components/dashboard/ExportCsvButton";
 import { LenderHistoryClient } from "./client";
 
@@ -94,7 +95,7 @@ export default async function LenderHistoryPage() {
     "Reference": tx.subLabel,
     "Amount": tx.amount.toFixed(2),
     "Currency": tx.currency,
-    "Date": tx.date ? new Date(String(tx.date)).toLocaleString() : "",
+    "Date": tx.date ? formatDateTimeUtc(String(tx.date)) : "",
     "Status": tx.status,
     "Stellar Tx Hash": tx.txHash,
   }));

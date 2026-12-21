@@ -28,7 +28,7 @@ export function formatPercent(value: number): string {
 export function formatChartDate(date: string, withYear = false): string {
   const d = new Date(`${date}T00:00:00Z`);
   if (!Number.isFinite(d.getTime())) return date;
-  return d.toLocaleDateString(undefined, {
+  return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     ...(withYear ? { year: "numeric" } : {}),

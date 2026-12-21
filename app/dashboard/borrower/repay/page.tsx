@@ -6,7 +6,7 @@ import { borrowerNavLinks } from "@/lib/dashboard/borrower-links";
 import { getDb } from "@/lib/db/client";
 import { getBorrowerLoans, getProfile } from "@/lib/db/queries";
 import { Badge } from "@/components/ui/Badge";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc } from "@/lib/utils/formatting";
 import { getFundingProgress } from "@/lib/loans/funding";
 
 export default async function BorrowerRepayPage({
@@ -161,7 +161,7 @@ export default async function BorrowerRepayPage({
                               </Badge>
                             </td>
                             <td style={{ padding: "0.75rem" }}>{formatCurrency(Number(loan.repaid_amount ?? 0))}</td>
-                            <td style={{ padding: "0.75rem" }}>{loan.due_at ? new Date(String(loan.due_at)).toLocaleDateString() : "—"}</td>
+                            <td style={{ padding: "0.75rem" }}>{loan.due_at ? formatDateUtc(String(loan.due_at)) : "—"}</td>
                             <td style={{ padding: "0.75rem" }}>
                               {isLoanRepayable ? (
                                 <a
@@ -223,7 +223,7 @@ export default async function BorrowerRepayPage({
                   <div>
                     <p style={{ fontWeight: 700, margin: 0 }}>Loan #{String(loan.id).slice(0, 8)}</p>
                     <p style={{ fontSize: "0.8rem", color: "var(--fg-muted)", margin: "0.15rem 0 0" }}>
-                      Requested {loan.created_at ? new Date(String(loan.created_at)).toLocaleDateString() : "recently"}
+                      Requested {loan.created_at ? formatDateUtc(String(loan.created_at)) : "recently"}
                     </p>
                   </div>
                   <div style={{ textAlign: "right" }}>

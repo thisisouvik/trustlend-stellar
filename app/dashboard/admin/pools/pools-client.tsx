@@ -8,7 +8,7 @@ import {
   approveLoan,
   runAutoMatch,
 } from "@/app/actions/admin-pools";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatNumber } from "@/lib/utils/formatting";
 import { TermTooltip } from "@/components/ui/TermTooltip";
 
 interface Pool {
@@ -228,7 +228,7 @@ function PoolRow({ pool, onChanged }: { pool: Pool; onChanged: () => void }) {
       <td>
         {pool.borrow_cap !== null && pool.borrow_cap !== undefined ? (
           <span style={{ fontWeight: 600, color: "var(--warning)" }}>
-            {Number(pool.borrow_cap).toLocaleString()} XLM
+            {formatNumber(Number(pool.borrow_cap))} XLM
           </span>
         ) : (
           <span style={{ color: "color-mix(in srgb, var(--fg) 35%, transparent)", fontStyle: "italic", fontSize: "0.82rem" }}>

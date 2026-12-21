@@ -15,7 +15,7 @@ import {
   extractPossibleTxHash,
   STELLAR_NETWORK_LABEL,
 } from "@/lib/stellar/explorer";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc, formatTimeUtc } from "@/lib/utils/formatting";
 
 function sumByPeriod(
   rows: Array<{ amount: number; createdAt: string }>,
@@ -200,7 +200,7 @@ export default async function AdminActivityPage() {
                       chainRows.map((row) => (
                         <tr key={row.id} style={{ borderBottom: "1px solid color-mix(in srgb, var(--fg) 3%, transparent)" }}>
                           <td style={{ padding: "1rem", fontSize: "0.85rem", opacity: 0.7 }}>
-                            {row.createdAt ? new Date(row.createdAt).toLocaleDateString() + " " + new Date(row.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : "—"}
+                            {row.createdAt ? `${formatDateUtc(row.createdAt)} ${formatTimeUtc(row.createdAt)}` : "—"}
                           </td>
                           <td>
                             <span style={{ 

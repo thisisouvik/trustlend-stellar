@@ -4,6 +4,7 @@ import { useState } from "react";
 import { verifyKYCDocument } from "@/app/actions/admin-kyc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { formatDateUtc } from "@/lib/utils/formatting";
 
 interface KYCDocument {
   id: string;
@@ -75,7 +76,7 @@ export default function AdminKYCClient({
       return "Unknown";
     }
 
-    return new Date(submittedAt).toLocaleDateString();
+    return formatDateUtc(submittedAt);
   };
 
   const isReviewedSelection = selectedDoc ? selectedDoc.kyc_status !== "submitted" : false;

@@ -12,7 +12,7 @@ import { buildKeysetPage, decodeKeysetCursor } from "@/lib/db/pagination";
 import { loanToRow, repaymentToRow } from "@/lib/db/rows";
 import { ledgerTransactions, loanRepayments, loans as loansTable } from "@/lib/db/schema";
 import { buildStellarTxVerificationUrl, extractPossibleTxHash, isLikelyTxHash } from "@/lib/stellar/explorer";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc, formatDateTimeUtc } from "@/lib/utils/formatting";
 import { PageLinks } from "../PageLinks";
 
 const PAGE_SIZE = 40;
@@ -193,7 +193,7 @@ export default async function AdminLoansPage({
                         </span>
                       </td>
                       <td style={{ color: "var(--accent)", fontWeight: "bold" }}>{(Number(l.apr_bps ?? 0) / 100).toFixed(2)}%</td>
-                      <td>{l.due_at ? new Date(String(l.due_at)).toLocaleDateString() : "-"}</td>
+                      <td>{l.due_at ? formatDateUtc(String(l.due_at)) : "-"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -234,7 +234,7 @@ export default async function AdminLoansPage({
                             <td>{String(payment.loan_id).slice(0, 8)}</td>
                             <td>{String(payment.payer_id).slice(0, 8)}</td>
                             <td>{formatCurrency(Number(payment.amount ?? 0))}</td>
-                            <td>{payment.paid_at ? new Date(String(payment.paid_at)).toLocaleString() : "-"}</td>
+                            <td>{payment.paid_at ? formatDateTimeUtc(String(payment.paid_at)) : "-"}</td>
                             <td>
                               {isLikelyTxHash(txHash) ? (
                                 <a

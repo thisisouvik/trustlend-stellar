@@ -14,6 +14,7 @@ import { getMarketplaceLoansPage } from "@/lib/db/queries";
 import { metaString } from "@/lib/db/metadata";
 import { ledgerToRow } from "@/lib/db/rows";
 import { ledgerTransactions } from "@/lib/db/schema";
+import { formatDateUtc } from "@/lib/utils/formatting";
 import {
   DEFAULT_SORT,
   DURATION_FILTER_OPTIONS,
@@ -434,9 +435,7 @@ export default async function LenderMarketplacePage({
                             </td>
                             <td style={{ fontSize: "0.82rem", opacity: 0.7 }}>
                               {tx.created_at
-                                ? new Date(
-                                    String(tx.created_at),
-                                  ).toLocaleDateString()
+                                ? formatDateUtc(String(tx.created_at))
                                 : "-"}
                             </td>
                             <td>

@@ -8,7 +8,7 @@ import {
   getWalletProviderLabel,
   signTransactionWithWallet,
 } from "@/lib/stellar/wallet";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc, formatTimeUtc } from "@/lib/utils/formatting";
 import {
   splitRepaymentAcrossLenders,
   type LenderContribution,
@@ -499,7 +499,7 @@ export function BorrowerRepayWidget({
               }}
             >
               Loan #{loan.id.slice(0, 8)} &bull; Due{" "}
-              {loan.due_at ? new Date(loan.due_at).toLocaleDateString() : "N/A"}
+              {loan.due_at ? formatDateUtc(loan.due_at) : "N/A"}
               {earlyCalc.isEarly && dueAmount > 0 && ` (${earlyCalc.daysRemaining} days remaining)`}
             </p>
           </div>
@@ -1065,11 +1065,8 @@ export function BorrowerRepayWidget({
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {new Date(r.created_at).toLocaleDateString()}{" "}
-                    {new Date(r.created_at).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatDateUtc(r.created_at)}{" "}
+                    {formatTimeUtc(r.created_at)}
                   </span>
                 </div>
               ))}

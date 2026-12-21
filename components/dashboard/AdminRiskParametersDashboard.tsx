@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { formatDateTimeUtc } from "@/lib/utils/formatting";
 import {
   AssetRiskConfig,
   InterestRateCurveConfig,
@@ -983,7 +984,7 @@ export function AdminRiskParametersDashboard({
                 {state.auditHistory.map((item) => (
                   <tr key={item.id} style={{ borderBottom: "1px solid color-mix(in srgb, var(--fg) 4%, transparent)" }}>
                     <td style={{ padding: "0.75rem 1rem", whiteSpace: "nowrap", color: "var(--fg-muted)", fontSize: "0.78rem" }}>
-                      {new Date(item.timestamp).toLocaleString()}
+                      {formatDateTimeUtc(item.timestamp)}
                     </td>
                     <td style={{ padding: "0.75rem 1rem" }}>
                       <span

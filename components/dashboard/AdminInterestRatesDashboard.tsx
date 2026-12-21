@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useMemo, useState, type CSSProperties } from "react";
+import { formatNumber } from "@/lib/utils/formatting";
 import {
   AmountTier,
   InterestRateConfig,
@@ -653,7 +654,7 @@ export function AdminInterestRatesDashboard({
                   const delta = Number((row.draftPct - row.currentPct).toFixed(2));
                   return (
                     <tr key={row.amount}>
-                      <td>{row.amount.toLocaleString()} XLM</td>
+                      <td>{formatNumber(row.amount)} XLM</td>
                       <td>{row.currentPct.toFixed(2)}%</td>
                       <td
                         style={{

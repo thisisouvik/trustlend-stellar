@@ -24,7 +24,7 @@ import {
   computeHealthFactorValuation,
   fetchDashboardPrice,
 } from "@/lib/dashboard/collateral-pricing";
-import { formatCurrency } from "@/lib/utils/formatting";
+import { formatCurrency, formatDateUtc } from "@/lib/utils/formatting";
 
 // ── Inline SVG illustrations ───────────────────────────────────────────────
 function EmptyLoansIllustration() {
@@ -290,7 +290,7 @@ export default async function BorrowerDashboardPage() {
                           </div>
                         </td>
                         <td style={{ padding: "0.75rem", whiteSpace: "nowrap" }}>
-                          {loan.due_at ? new Date(String(loan.due_at)).toLocaleDateString() : "—"}
+                          {loan.due_at ? formatDateUtc(String(loan.due_at)) : "—"}
                         </td>
                         <td style={{ padding: "0.75rem" }}>
                           {hasTx ? (

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { buildStellarTxVerificationUrl, isLikelyTxHash } from "@/lib/stellar/explorer";
+import { formatDateTimeUtc } from "@/lib/utils/formatting";
 
 interface LenderTransaction {
   id: string;
@@ -188,7 +189,7 @@ export function LenderTransactionList({
               >
                 {tx.subLabel}
                 {tx.subLabel && " · "}
-                {tx.date ? new Date(String(tx.date)).toLocaleString() : "—"}
+                {tx.date ? formatDateTimeUtc(String(tx.date)) : "—"}
               </p>
             </div>
 

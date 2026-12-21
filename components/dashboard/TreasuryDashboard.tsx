@@ -228,6 +228,7 @@ export function TreasuryDashboard() {
                         day: "numeric",
                         hour: "2-digit",
                         minute: "2-digit",
+                        timeZone: "UTC",
                       })}
                     </td>
                     <td className="p-3.5 font-semibold text-fg">{item.asset}</td>

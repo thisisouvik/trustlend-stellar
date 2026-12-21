@@ -18,7 +18,12 @@ import {
 } from "@/lib/content/landing-content";
 
 export default async function Home() {
-  const isAuthenticated = Boolean(await getSessionUser());
+  let isAuthenticated = false;
+  try {
+    isAuthenticated = Boolean(await getSessionUser());
+  } catch {
+    isAuthenticated = false;
+  }
 
   return (
     <LandingShell>

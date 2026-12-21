@@ -23,7 +23,8 @@ import type {
   ReputationSnapshot,
 } from "@/lib/db/schema";
 
-const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
+const iso = (d: Date | string | null | undefined): string | null =>
+  d ? (d instanceof Date ? d.toISOString() : String(d)) : null;
 
 export function profileToRow(p: Profile) {
   return {

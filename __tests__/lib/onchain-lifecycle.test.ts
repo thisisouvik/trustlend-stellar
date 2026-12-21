@@ -49,7 +49,7 @@ function invocationEnvelope(params: { source?: string; contract?: string; method
       ),
     );
   }
-  return builder.setTimeout(30).build().toEnvelope().toXDR("base64");
+  return builder.setTimeout(30).build().toEnvelope().toXdr("base64");
 }
 
 function deps(lookup: RpcTransactionLookup | Error) {
@@ -70,7 +70,7 @@ describe("verifyContractInvocation", () => {
       deps({
         status: "SUCCESS",
         envelopeXdr: invocationEnvelope(),
-        returnValue: nativeToScVal(42, { type: "u32" }).toXDR("base64"),
+        returnValue: nativeToScVal(42, { type: "u32" }).toXdr("base64"),
       }),
     );
     expect(res).toEqual({ ok: true, returnValue: 42 });
@@ -212,7 +212,7 @@ describe("encodeLoanRequestInput", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0].map()!.map((e) => e.key().sym().toString())).toEqual(["amount", "asset"]);
     // Round-trips through XDR (a malformed struct would throw here).
-    expect(xdr.ScVal.fromXDR(scval.toXDR("base64"), "base64").switch().name).toBe("scvMap");
+    expect(xdr.ScVal.fromXdr(scval.toXdr("base64"), "base64").type).toBe("scvMap");
   });
 });
 

@@ -381,7 +381,7 @@ export function BorrowerRepayWidget({
       builder.setTimeout(180);
 
       const tx = builder.build();
-      const txXdr = tx.toXDR();
+      const txXdr = tx.toXdr();
 
       // 4. Sign
       setStep("signing");

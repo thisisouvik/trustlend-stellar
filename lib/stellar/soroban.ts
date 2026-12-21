@@ -6,6 +6,7 @@ import {
   Address,
   nativeToScVal,
   scValToNative,
+  scvSortedMap,
   StrKey,
   rpc,
 } from "@stellar/stellar-sdk";
@@ -46,7 +47,7 @@ export function stringToScVal(value: string): xdr.ScVal {
   return nativeToScVal(value, { type: "string" });
 }
 
-export function bytesToScVal(value: Uint8Array | Buffer): xdr.ScVal {
+export function bytesToScVal(value: Uint8Array): xdr.ScVal {
   return nativeToScVal(value, { type: "bytes" });
 }
 
@@ -59,10 +60,12 @@ export function tupleEnumToScVal(variant: string, fields: xdr.ScVal[]): xdr.ScVa
 }
 
 export function structToScVal(fields: Record<string, xdr.ScVal>): xdr.ScVal {
-  const entries = Object.keys(fields)
-    .sort()
-    .map((key) => new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val: fields[key] }));
-  return xdr.ScVal.scvMap(entries);
+  return scvSortedMap(
+    Object.entries(fields).map(([key, val]) => new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol(key),
+      val,
+    })),
+  );
 }
 
 export function vecToScVal(items: xdr.ScVal[]): xdr.ScVal {
@@ -151,11 +154,11 @@ export async function invokeContract({
 
   const assembledTx = rpc.assembleTransaction(tx, simulation).build();
   const signed = await signTransactionWithWallet({
-    xdr: assembledTx.toXDR(),
+    xdr: assembledTx.toXdr(),
     networkPassphrase: NETWORK_PASSPHRASE,
     address: callerAddress,
   });
-  const signedTx = TransactionBuilder.fromXDR(
+  const signedTx = TransactionBuilder.fromXdr(
     signed.signedTxXdr,
     NETWORK_PASSPHRASE,
   );
@@ -194,7 +197,7 @@ export async function simulateContractCall({
     try {
       const version = await redis.get(`soroban-version:${contractId}`) ?? "0";
       cacheKey = `soroban-cache:${contractId}:${version}:${method}:` +
-        args.map((arg) => arg.toXDR("base64")).join(",");
+        args.map((arg) => arg.toXdr("base64")).join(",");
       const cached = await redis.get(cacheKey);
       if (cached !== null) return parseValue(cached);
     } catch (error) {

@@ -667,7 +667,7 @@ export function LenderForms({
       .setTimeout(120)
       .build();
 
-    const txXdr = tx.toXDR();
+    const txXdr = tx.toXdr();
 
     const signResult = await signTransactionWithWallet({
       xdr: txXdr,

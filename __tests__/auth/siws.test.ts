@@ -25,7 +25,7 @@ beforeAll(async () => {
 function signChallenge(xdr: string, signer: Keypair) {
   const tx = new Transaction(xdr, "Test SDF Network ; September 2015");
   tx.sign(signer);
-  return tx.toEnvelope().toXDR("base64");
+  return tx.toEnvelope().toXdr("base64");
 }
 
 describe("SIWS server: buildChallenge", () => {

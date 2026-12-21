@@ -63,7 +63,7 @@ function rpcDeps(): PayoutDeps {
       return { sequence: account.sequenceNumber() };
     },
     submit: (signedXdr) => {
-      const tx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
+      const tx = TransactionBuilder.fromXdr(signedXdr, NETWORK_PASSPHRASE);
       return submitPayment(server, tx);
     },
   };
@@ -113,6 +113,6 @@ export async function payoutFromPlatformWallet(
     .build();
 
   tx.sign(signer);
-  const { hash } = await io.submit(tx.toXDR());
+  const { hash } = await io.submit(tx.toXdr());
   return { hash, source: signer.publicKey() };
 }

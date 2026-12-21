@@ -4,11 +4,9 @@
 
 <h1 align="center">TrustLend</h1>
 
-> Soroban contract calls use Stellar RPC for account lookup, simulation, SDK transaction assembly, submission, and finality polling.
-
 <p align="center">
-  Reputation-based micro-lending on Stellar.<br />
-  Borrowers build an on-chain trust score instead of posting collateral; lenders earn transparent yield.
+  Open-source lending on Stellar Testnet.<br />
+  Request a loan, compare terms and follow repayments from either side.
 </p>
 
 <p align="center">
@@ -22,44 +20,60 @@
 
 <p align="center">
   <a href="https://trustlendborrow.vercel.app/"><strong>Live demo</strong></a> ·
-  <a href="https://youtu.be/V-SQxunQLow">Video walkthrough</a> ·
+  <a href="https://youtu.be/V-SQxunQLow">Extended walkthrough</a> ·
   <a href="docs/getting-started.md">Getting started</a> ·
   <a href="docs/roadmap.md">Roadmap</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/landing-dark.png" alt="TrustLend landing page" width="100%" />
+  <a href="docs/media/trustlend.mp4"><img src="docs/screenshots/landing-dark.png" alt="Watch the TrustLend product tour, 60 seconds" width="100%" /></a>
 </p>
 
 ---
 
 ## What is TrustLend?
 
-Millions of people in emerging markets are locked out of credit because they have no formal credit history and nothing to pledge as collateral. TrustLend replaces collateral with **behaviour**: every on-time repayment raises a borrower's on-chain trust score, which in turn unlocks larger loans and better rates.
+TrustLend is an open-source lending app on **Stellar Testnet**. Borrowers can see how repayment history contributes to their trust score and available credit. Lenders can review individual requests or explore a lending pool.
 
-- **Borrowers** sign in with a Stellar wallet, complete KYC and request working capital. Eligibility and pricing are computed from their trust score.
-- **Lenders** fund individual requests in a marketplace or deposit into pooled lending for passive yield, with every position traceable on-chain.
-- **Admins** review KYC, tune risk parameters and approve sensitive actions through an N-of-M multisig.
+[**Watch the 60-second product tour**](docs/media/trustlend.mp4) · [Video transcript](docs/media/trustlend.md) · [How the film was made](film/NOTE.md)
 
-The protocol runs on a hybrid architecture: **trust-critical logic on Soroban smart contracts** (scoring, escrow, defaults, governance) and a **fast off-chain layer** (Next.js + Neon Postgres) for dashboards, KYC and notifications.
+The tour follows Maya’s request for **500 XLM over 60 days**. The screens use fictional accounts and illustrative balances. Use test assets to explore the demo. Projected returns are estimates, and loan eligibility and collateral requirements depend on the product and its configuration.
 
-### Highlights
+### Borrow with a Stellar wallet
 
-| | |
-|---|---|
-| **Behaviour-based credit** | Trust score, tiers and credit limits computed from repayment history — no collateral required for reputation loans. |
-| **Escrow-assisted disbursement** | Lender funds are held in escrow with a revocation window before release. |
-| **Default management & insurance** | Overdue loans are marked on-chain and insurance payouts are proposed through the multisig. |
-| **Wallet-native auth** | Sign-In with Stellar (SEP-10). No passwords, no third-party identity provider. |
-| **Fiat on/off ramps** | SEP-24 anchor integration for deposits and withdrawals in local currency. |
-| **Collateral price oracle** | Median-of-sources XLM/BTC feed with outlier rejection drives the liquidation keeper. |
-| **Gasless UX** | Fee sponsorship so borrowers are never blocked by network fees. |
+Choose Borrower, sign a wallet challenge, and complete the verification steps. The overview shows your credit limit, active loans and repayment history. Review the amount, duration, rate model and collateral before signing a request. On the repayment screen, choose a partial payment or repay in full.
 
-<p align="center">
-  <img src="docs/screenshots/borrower-dashboard-light.png" alt="Borrower dashboard (light theme)" width="49%" />
-  <img src="docs/screenshots/lender-portfolio-dark.png" alt="Lender portfolio (dark theme)" width="49%" />
-</p>
+[![Select Borrower or Lender and sign in with Stellar](docs/screenshots/auth.png)](docs/screenshots/auth.png)
+
+[![Borrower overview with trust score, available credit, verification and health factor](docs/screenshots/borrower-dashboard-light.png)](docs/screenshots/borrower-dashboard-light.png)
+
+### Compare requests and track lending
+
+Open the marketplace to compare a borrower’s trust score, requested amount, funding progress, APR and duration. You can also model a pool deposit by adjusting the amount, lock-up and target borrower tier. The portfolio separates interest already earned from projected returns.
+
+[![Loan marketplace showing the example 500 XLM request, funding progress and terms](docs/screenshots/marketplace.png)](docs/screenshots/marketplace.png)
+
+[![Lender portfolio with deployed capital, earned interest and a historical yield chart](docs/screenshots/lender-portfolio-dark.png)](docs/screenshots/lender-portfolio-dark.png)
+
+### Review activity and manage risk
+
+Authorized admins can review identity submissions, monitor loans and pools, investigate risk flags, and manage rates. The treasury view supports multisignature proposals for sensitive actions.
+
+[![Admin overview with users, active loans, risk and transaction activity](docs/screenshots/admin.png)](docs/screenshots/admin.png)
+
+### Features for builders
+
+| Capability | How it works |
+| --- | --- |
+| Wallet sign-in | The app verifies a Stellar challenge and issues a signed, HttpOnly session cookie. |
+| Reputation | Repayments and Trust Tasks contribute to the borrower’s history. The dashboard shows the score alongside available credit. |
+| Loan lifecycle | Soroban contracts support loan requests, funding, repayment, escrow release and default handling. |
+| Lending tools | Compare direct requests, estimate pool earnings, inspect positions and export transaction data. |
+| Governance | Multisignature approvals protect privileged operations. The contract workspace includes governance, treasury and insurance logic. |
+| Dashboard navigation | Role-specific menus, page search and loading screens keep the selected destination visible while data loads. Light and dark themes include reduced-motion support. |
+
+Next.js and PostgreSQL serve the dashboards, verification workflows and notifications. For Soroban calls, the app uses Stellar RPC to look up accounts, simulate contract calls, submit signed transactions and check finality.
 
 ---
 
@@ -121,7 +135,7 @@ See [docs/](docs/) for detailed design notes on each subsystem.
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Framer Motion |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, GSAP, Framer Motion |
 | Backend | Next.js route handlers & server actions, PostgreSQL or Neon Serverless with Drizzle ORM, Vercel Blob (KYC documents) |
 | Auth | Sign-In with Stellar (SEP-10) → signed HttpOnly session cookie (`jose`) |
 | Blockchain | Stellar testnet, Soroban RPC, Horizon; `@stellar/stellar-sdk`, `@creit.tech/stellar-wallets-kit` |

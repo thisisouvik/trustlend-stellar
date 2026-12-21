@@ -87,9 +87,6 @@ jobs:
   build-frontend:
     name: Build Next.js Application
     runs-on: ubuntu-latest
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -102,6 +99,9 @@ jobs:
 
       - name: Install Dependencies
         run: npm ci
+
+      - name: Check dependency advisories
+        run: npm audit --audit-level=moderate
 
       - name: Typecheck
         run: npx tsc --noEmit
@@ -120,19 +120,40 @@ jobs:
           NEXT_PUBLIC_ADMIN_ADDRESS: "GAJRNUO6HSMQG4FNHNWQVRXJZJZ7QRA7HXPYYB6H5PTA3EAAJXJNZD7U"
         run: npm run build
 
-      # Apply pending Drizzle migrations to the production database before the
-      # deploy goes live. No-op until the DATABASE_URL secret exists.
+  browser-tests:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/e2e-playwright.yml
+
+  production:
+    name: Migrate and deploy production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test-db-migrations, test-smart-contracts, build-frontend, browser-tests]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: trustlend-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Migrate database
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DATABASE_URL != '' }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: npm run db:migrate
-
+        run: |
+          if [[ -n "$DATABASE_URL" ]]; then
+            npm run db:migrate
+          fi
       - name: Deploy to Vercel
-        if: ${{ env.VERCEL_TOKEN != '' }}
-        run: npx vercel --prod --yes --token=${{ env.VERCEL_TOKEN }}
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-
+        run: |
+          if [[ -n "$VERCEL_TOKEN" ]]; then
+            npx --yes vercel --prod --yes --token="$VERCEL_TOKEN"
+          fi

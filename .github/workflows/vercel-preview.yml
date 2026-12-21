@@ -10,14 +10,10 @@ concurrency:
   group: vercel-preview-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-
 jobs:
   deploy-preview:
     name: Deploy Preview
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,30 +38,50 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Check preview configuration
+        id: preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [[ -n "$VERCEL_TOKEN" ]]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; fi
+
       - name: Install Vercel CLI
+        if: steps.preview.outputs.enabled == 'true'
         run: npm install --global vercel@latest
 
       - name: Pull Vercel Environment Information
-        if: env.VERCEL_TOKEN != ''
-        run: vercel pull --yes --environment=preview --token=${{ env.VERCEL_TOKEN }}
+        if: steps.preview.outputs.enabled == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
 
       - name: Build Project Artifacts
-        if: env.VERCEL_TOKEN != ''
-        run: vercel build --token=${{ env.VERCEL_TOKEN }}
+        if: steps.preview.outputs.enabled == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: vercel build --token="$VERCEL_TOKEN"
 
       - name: Deploy Preview to Vercel
         id: deploy
-        if: env.VERCEL_TOKEN != ''
+        if: steps.preview.outputs.enabled == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
-          {
-            echo 'deploymentUrl<<EOF'
-            vercel deploy --prebuilt --token=${{ env.VERCEL_TOKEN }}
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
+          deployment_url=$(vercel deploy --prebuilt --token="$VERCEL_TOKEN")
+          [[ "$deployment_url" =~ ^https://[a-zA-Z0-9.-]+/?$ ]] || exit 1
+          echo "deploymentUrl=$deployment_url" >> "$GITHUB_OUTPUT"
 
       - name: Comment Preview URL on PR
         uses: actions/github-script@v7
-        if: env.VERCEL_TOKEN != ''
+        if: steps.deploy.outcome == 'success'
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deploymentUrl }}
         with:
           script: |
             // Inlined from lib/deployment/parse-deployment-url.ts (cannot require .ts)
@@ -79,7 +95,7 @@ jobs:
             const buildPreviewComment = (url) =>
               `## ✅ Vercel Preview Deployment\n\n🔗 **Preview URL:** ${url}\n\nThis preview was automatically deployed for this pull request. Every new push will update the preview automatically.`;
 
-            const rawOutput = `${{ steps.deploy.outputs.deploymentUrl }}`;
+            const rawOutput = process.env.DEPLOYMENT_URL;
             const url = parseDeploymentUrl(rawOutput);
 
             // Remove any previous preview-comments by this bot so the PR

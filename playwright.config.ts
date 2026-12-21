@@ -19,7 +19,7 @@ export default defineConfig({
   ],
   webServer: process.env.CI
     ? {
-        command: "npm run build && npm run start",
+        command: process.env.PLAYWRIGHT_PREBUILT === "true" ? "npm run start" : "npm run build && npm run start",
         port: 3000,
         reuseExistingServer: false,
         timeout: 120 * 1000,

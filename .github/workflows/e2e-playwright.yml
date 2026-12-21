@@ -1,13 +1,12 @@
 name: E2E Playwright Tests
 
 on:
-  push:
-    branches: [ "main", "dev" ]
+  workflow_call:
   pull_request:
     branches: [ "main", "dev" ]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: playwright-${{ github.ref }}
   cancel-in-progress: true
 
 # Read access for actions/checkout. The npm cache and artifact upload use the
@@ -45,6 +44,7 @@ jobs:
 
       - name: Run Playwright tests
         env:
+          PLAYWRIGHT_PREBUILT: "true"
           NEXT_PUBLIC_STELLAR_NETWORK: "testnet"
           NEXT_PUBLIC_STELLAR_HORIZON_URL: "https://horizon-testnet.stellar.org"
           NEXT_PUBLIC_ADMIN_ADDRESS: "GAJRNUO6HSMQG4FNHNWQVRXJZJZ7QRA7HXPYYB6H5PTA3EAAJXJNZD7U"

@@ -85,3 +85,7 @@ TrustLend considers security research conducted in accordance with this policy t
 | Version | Supported |
 | :--- | :--- |
 | `0.1.x` | :white_check_mark: |
+
+## 6. Tracked Dependency Advisories
+
+- [GHSA-848j-6mx2-7j84 (CVE-2025-14505)](https://github.com/advisories/GHSA-848j-6mx2-7j84) affects the locked `elliptic@6.6.1`. The dependency path is `@creit.tech/stellar-wallets-kit` → `@hot-wallet/sdk` → `@near-js/crypto` → `secp256k1` → `elliptic`. Track removal in [#525](https://github.com/thisisouvik/trustlend-stellar/issues/525) and recheck the path after the wallet-kit v3 migration or an upstream replacement of `elliptic`.

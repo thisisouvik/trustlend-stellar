@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAdmin, UnauthorizedError } from "@/lib/auth/session";
-import { readKycDocument } from "@/lib/storage/kyc";
+import { validAccess } from "@/lib/storage/access";
+import { readKycDocument } from "@/lib/storage/object-store";
 
 /**
  * GET /api/admin/kyc/document?path=kyc/<userId>/<file>
@@ -21,6 +22,9 @@ export async function GET(request: NextRequest) {
   const document = /^kyc\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/([a-z0-9][a-z0-9_.-]*)$/i.exec(path);
   if (!document) {
     return NextResponse.json({ error: "Invalid document path" }, { status: 400 });
+  }
+  if (!validAccess(admin.id, path, request.nextUrl.searchParams)) {
+    return NextResponse.json({ error: "Refresh the review page for a new link" }, { status: 403 });
   }
   const [, ownerId, filename] = document;
 

@@ -60,6 +60,7 @@ export function HowItWorksSection({ steps, isAuthenticated }: HowItWorksSectionP
           {paused ? "Resume walkthrough" : "Pause walkthrough"}
         </button>
         <div
+          data-reveal-group
           className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-8"
         >
           {/* ── Stepper rail ── */}

@@ -1,5 +1,7 @@
 "use client";
 
+import { usePageMotion } from "@/components/PageMotion";
+
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { BrandMark } from "@/components/ui/BrandMark";
@@ -139,6 +141,7 @@ export function WorkspaceFrame({
   children,
 }: WorkspaceFrameProps) {
   const pathname = usePathname();
+  const motionRoot = usePageMotion<HTMLDivElement>();
   const router = useRouter();
   const reduce = useReducedMotion();
   const drawer = useRef<HTMLDialogElement>(null);
@@ -323,7 +326,7 @@ export function WorkspaceFrame({
   );
 
   return (
-    <div className="capitalio-dashboard" data-compact={collapsed}>
+    <div ref={motionRoot} className="capitalio-dashboard" data-compact={collapsed}>
       <dialog
         ref={drawer}
         className="desk-drawer"

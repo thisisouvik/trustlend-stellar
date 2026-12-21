@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 import type { FaqItem } from "@/types/landing";
 import { cn } from "@/components/ui/cn";
-import { EASE_OUT, revealOnScroll } from "@/lib/motion";
+import { EASE_OUT } from "@/lib/motion";
 import { SectionHeading } from "./SectionHeading";
 
 interface FaqSectionProps {
@@ -26,14 +26,14 @@ export function FaqSection({ items }: FaqSectionProps) {
             title="Questions, answered"
             description="Still unsure about something? The borrowing guide walks through the whole loan lifecycle with worked examples."
           />
-          <motion.div {...revealOnScroll} className="mt-6">
+          <div data-reveal className="mt-6">
             <Link href="/docs/borrowing" className="text-sm font-semibold text-primary hover:underline">
               Read the borrowing guide →
             </Link>
-          </motion.div>
+          </div>
         </div>
 
-        <motion.dl {...revealOnScroll} className="divide-y divide-border rounded-card border border-border bg-surface shadow-card">
+        <dl data-reveal className="divide-y divide-border rounded-card border border-border bg-surface shadow-card">
           {items.map((item, index) => {
             const isOpen = openIndex === index;
             const panelId = `faq-panel-${index}`;
@@ -71,7 +71,7 @@ export function FaqSection({ items }: FaqSectionProps) {
               </div>
             );
           })}
-        </motion.dl>
+        </dl>
       </div>
     </section>
   );

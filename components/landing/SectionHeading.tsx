@@ -1,7 +1,3 @@
-"use client";
-
-import { motion } from "framer-motion";
-import { revealOnScroll } from "@/lib/motion";
 import { cn } from "@/components/ui/cn";
 
 interface SectionHeadingProps {
@@ -15,8 +11,8 @@ interface SectionHeadingProps {
 /** Consistent eyebrow / title / lede stack used at the top of every landing section. */
 export function SectionHeading({ eyebrow, title, description, align = "center", className }: SectionHeadingProps) {
   return (
-    <motion.div
-      {...revealOnScroll}
+    <div
+      data-reveal
       className={cn("max-w-2xl", align === "center" ? "mx-auto text-center" : "text-left", className)}
     >
       {eyebrow && (
@@ -24,6 +20,6 @@ export function SectionHeading({ eyebrow, title, description, align = "center", 
       )}
       <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-fg sm:text-4xl">{title}</h2>
       {description && <p className="mt-4 text-base leading-relaxed text-fg-muted sm:text-lg">{description}</p>}
-    </motion.div>
+    </div>
   );
 }

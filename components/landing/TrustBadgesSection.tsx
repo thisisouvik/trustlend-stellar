@@ -1,9 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { ExternalLink, FileCheck2, Link2, ShieldCheck, Unlock } from "lucide-react";
 import type { TrustBadge } from "@/types/landing";
-import { revealOnScroll, stagger, staggerItem } from "@/lib/motion";
 import { SectionHeading } from "./SectionHeading";
 
 interface TrustBadgesSectionProps {
@@ -29,17 +27,13 @@ export function TrustBadgesSection({ badges }: TrustBadgesSectionProps) {
           description="Review the smart contracts, automated checks and disclosure policy on GitHub."
         />
 
-        <motion.ul
-          variants={stagger}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, margin: "-60px" }}
+        <ul data-reveal-group
           className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
         >
           {badges.map((badge) => {
             const Icon = ICONS[badge.icon];
             return (
-              <motion.li key={badge.label} variants={staggerItem}>
+              <li key={badge.label}>
                 <a
                   href={badge.href}
                   target={badge.external ? "_blank" : undefined}
@@ -55,15 +49,15 @@ export function TrustBadgesSection({ badges }: TrustBadgesSectionProps) {
                   </span>
                   <span className="mt-1.5 text-sm leading-relaxed text-fg-muted">{badge.detail}</span>
                 </a>
-              </motion.li>
+              </li>
             );
           })}
-        </motion.ul>
+        </ul>
 
-        <motion.p {...revealOnScroll} className="mt-8 text-center text-xs text-fg-subtle">
+        <p data-reveal className="mt-8 text-center text-xs text-fg-subtle">
           TrustLend runs on Stellar testnet today. Contracts are open source and under continuous automated audit;
           no third-party certification is claimed.
-        </motion.p>
+        </p>
       </div>
     </section>
   );

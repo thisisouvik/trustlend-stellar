@@ -6,6 +6,7 @@ import {
   SiteHeader,
   TrustBadgesSection,
 } from "@/components/landing";
+import { LandingShell } from "@/components/PageMotion";
 import { getSessionUser } from "@/lib/auth/session";
 import {
   faqItems,
@@ -20,7 +21,7 @@ export default async function Home() {
   const isAuthenticated = Boolean(await getSessionUser());
 
   return (
-    <div className="site-shell bg-surface">
+    <LandingShell>
       <SiteHeader items={navItems} isAuthenticated={isAuthenticated} />
 
       <main>
@@ -31,6 +32,6 @@ export default async function Home() {
       </main>
 
       <SiteFooter links={footerLinks} />
-    </div>
+    </LandingShell>
   );
 }

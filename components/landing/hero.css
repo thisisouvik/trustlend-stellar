@@ -58,18 +58,9 @@
 .satellites i { position: absolute; left: 0; top: 50%; width: 3cqw; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 32% 25%, white, #a88aff 26%, #4218be 70%, #ccc); transform: rotateZ(-42deg) rotateX(-69deg); }
 .satellites i + i { left: 97%; }
 @media (prefers-reduced-motion: no-preference) {
-  .intro-copy > *, .example { animation: arrive .65s ease-out backwards; }
-  .intro-copy h1 { animation-delay: .08s; }
-  .intro-copy p { animation-delay: .16s; }
-  .intro-copy > div { animation-delay: .24s; }
-  .score { animation-delay: .4s; }
-  .paid { animation-delay: 1.3s; }
-  .score i { animation: measure 1.2s .6s ease-out backwards; }
   .satellites { animation: revolve 4.8s ease-in-out both; }
   .satellites i { animation: face 4.8s ease-in-out both; }
 }
-@keyframes arrive { from { opacity: 0; transform: translateY(16px); } }
-@keyframes measure { from { transform: scaleX(0); } }
 @keyframes revolve { from { transform: rotateX(69deg) rotateZ(-138deg); } }
 @keyframes face { from { transform: rotateZ(138deg) rotateX(-69deg); } }
 @media (max-width: 800px) {

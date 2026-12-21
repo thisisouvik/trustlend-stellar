@@ -1,5 +1,7 @@
 "use client";
 
+import { usePageMotion } from "@/components/PageMotion";
+
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { BrandMark } from "@/components/ui/BrandMark";
@@ -35,6 +37,7 @@ const DEFAULT_POINTS = [
 ];
 
 export function AuthPageClient() {
+  const motionRoot = usePageMotion<HTMLElement>();
   const requested = useSearchParams().get("role");
   const [role, setRole] = useState<AuthSelectableRole | null>(
     requested === "borrower" || requested === "lender" ? requested : null,
@@ -42,7 +45,7 @@ export function AuthPageClient() {
   const meta = role ? ROLE_META[role] : null;
 
   return (
-    <main className="grid min-h-screen bg-bg text-fg lg:grid-cols-[1.05fr_1fr]">
+    <main ref={motionRoot} className="grid min-h-screen bg-bg text-fg lg:grid-cols-[1.05fr_1fr]">
       {/* Left — brand panel */}
       <aside className="relative hidden overflow-hidden bg-[image:var(--gradient-primary)] p-10 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="pointer-events-none absolute inset-0">

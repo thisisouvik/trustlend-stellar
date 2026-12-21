@@ -1,5 +1,18 @@
 import { expect, test } from "@playwright/test";
 
+test("changing motion preferences clears the progress animation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const bar = page.locator(".score i");
+  await expect(bar).toHaveCSS("transform", "none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(bar).toHaveAttribute("style", /transform:.*scale/);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bar).toHaveCSS("transform", "none");
+  await expect(page.locator(".paid")).toHaveCSS("opacity", "1");
+  await expect(page.locator("#home h1")).toHaveCSS("transform", "none");
+});
+
 for (const width of [375, 820, 1440]) {
   test(`homepage and wallet onboarding at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

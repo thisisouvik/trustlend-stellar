@@ -20,6 +20,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { measureRpc } from "@/lib/monitoring/rpc";
 import { createRpcServer } from "./rpc";
 
 const NETWORK_PASSPHRASE =
@@ -76,7 +77,7 @@ export async function invokeSigned(params: {
   const { contractId, method, args, signer } = params;
   const server = createRpcServer();
 
-  const account = await server.getAccount(signer.publicKey());
+  const account = await measureRpc("stellar", "getAccount", () => server.getAccount(signer.publicKey()));
   const contract = new Contract(contractId);
 
   const tx = new TransactionBuilder(account, {
@@ -87,7 +88,7 @@ export async function invokeSigned(params: {
     .setTimeout(params.timeoutSecs ?? 60)
     .build();
 
-  const sim = await server.simulateTransaction(tx);
+  const sim = await measureRpc("stellar", "simulateTransaction", () => server.simulateTransaction(tx));
   if (rpc.Api.isSimulationError(sim)) {
     throw new Error(`Simulation failed for ${method}: ${sim.error}`);
   }
@@ -95,7 +96,7 @@ export async function invokeSigned(params: {
   const prepared = rpc.assembleTransaction(tx, sim).build();
   prepared.sign(signer);
 
-  const sent = await server.sendTransaction(prepared);
+  const sent = await measureRpc("stellar", "sendTransaction", () => server.sendTransaction(prepared));
   if (sent.status === "ERROR") {
     throw new Error(`Submission error for ${method}: ${JSON.stringify(sent.errorResult)}`);
   }
@@ -103,7 +104,7 @@ export async function invokeSigned(params: {
   // Poll for finality.
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 1000));
-    const res = await server.getTransaction(sent.hash);
+    const res = await measureRpc("stellar", "getTransaction", () => server.getTransaction(sent.hash));
     if (res.status === "SUCCESS") {
       return {
         hash: sent.hash,
@@ -130,7 +131,7 @@ export async function invokeReadOnly(params: {
   sourceAddress: string;
 }): Promise<unknown> {
   const server = createRpcServer();
-  const account = await server.getAccount(params.sourceAddress);
+  const account = await measureRpc("stellar", "getAccount", () => server.getAccount(params.sourceAddress));
   const contract = new Contract(params.contractId);
 
   const tx = new TransactionBuilder(account, {
@@ -141,7 +142,7 @@ export async function invokeReadOnly(params: {
     .setTimeout(30)
     .build();
 
-  const sim = await server.simulateTransaction(tx);
+  const sim = await measureRpc("stellar", "simulateTransaction", () => server.simulateTransaction(tx));
   if (rpc.Api.isSimulationError(sim)) {
     throw new Error(`Simulation failed for ${params.method}: ${sim.error}`);
   }
@@ -155,7 +156,7 @@ export async function invokeReadOnly(params: {
 export async function getLedgerTimeSecs(): Promise<number> {
   try {
     const server = createRpcServer();
-    const { closeTime } = await server.getLatestLedger().catch((error: unknown) => {
+    const { closeTime } = await measureRpc("stellar", "getLatestLedger", () => server.getLatestLedger()).catch((error: unknown) => {
       // A newer ledger format can break SDK header decoding. The raw RPC
       // response still carries closeTime separately from the XDR fields.
       if (error instanceof TypeError && error.message.startsWith("XDR Read Error:")) {

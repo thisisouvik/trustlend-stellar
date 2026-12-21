@@ -11,6 +11,7 @@
  * `server-only` package because keeper scripts and vitest import this too.)
  */
 
+import { observePool } from "@/lib/monitoring/metrics";
 import { neon, neonConfig, Pool } from "@neondatabase/serverless";
 import { drizzle as drizzleHttp } from "drizzle-orm/neon-http";
 import { drizzle as drizzleWs } from "drizzle-orm/neon-serverless";
@@ -44,9 +45,11 @@ function logPoolError(error: Error) {
   console.error("[postgres] Idle connection error:", error.message);
 }
 
-function createQueryDb(url: URL): Db {
+function createQueryDb(url: URL, name: "primary" | "replica" = "primary"): Db {
   if (databaseDriver(url) === "neon") return drizzleHttp(neon(url.href), { schema });
-  const pool = new PgPool(poolOptions(url));
+  const options = poolOptions(url);
+  const pool = new PgPool(options);
+  observePool(name, pool, options.max);
   pool.on("error", logPoolError);
   return drizzlePg(pool, { schema });
 }
@@ -65,7 +68,7 @@ export function getReadDb(): Db | null {
   if (!primary) return null;
   const replica = process.env.READ_DATABASE_URL?.trim();
   if (!replica || replica === primary) return getDb();
-  readDb ??= createQueryDb(parseDatabaseUrl(replica));
+  readDb ??= createQueryDb(parseDatabaseUrl(replica), "replica");
   return readDb;
 }
 
@@ -86,7 +89,9 @@ export function getPooledDb(): PooledDb | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     neonConfig.webSocketConstructor = require("ws");
   }
-  const pool = new Pool(poolOptions(url));
+  const options = poolOptions(url);
+  const pool = new Pool(options);
+  observePool("transactions", pool, options.max);
   pool.on("error", logPoolError);
   pooledDb = drizzleWs(pool, { schema });
   return pooledDb;

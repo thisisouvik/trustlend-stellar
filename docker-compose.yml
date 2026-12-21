@@ -188,6 +188,9 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
       CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
       METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:?Set METRICS_BEARER_TOKEN}
+      OTEL_SERVICE_NAME: trustlend-api
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      RPC_PROBES_ENABLED: "${RPC_PROBES_ENABLED:-true}"
       TRUSTED_CLIENT_IP_HEADER: x-real-ip
       PLATFORM_FEE_WALLET: ${PLATFORM_FEE_WALLET:-}
       PLATFORM_WALLET_SECRET: ${PLATFORM_WALLET_SECRET:-}
@@ -253,6 +256,14 @@ services:
       timeout: 5s
       retries: 5
 
+  alertmanager:
+    <<: *service-defaults
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./infra/oss/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+
   prometheus:
     <<: *service-defaults
     image: prom/prometheus:v3.5.0
@@ -266,6 +277,8 @@ services:
         exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=2GB
     volumes:
       - ./infra/oss/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/oss/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./infra/oss/worker-targets.json:/etc/prometheus/worker-targets.json:ro
       - prometheus-data:/prometheus
     depends_on:
       app:
@@ -286,6 +299,8 @@ services:
       - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
     volumes:
       - grafana-data:/var/lib/grafana
+      - ./infra/oss/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/trustlend.yml:ro
+      - ./infra/oss/grafana/dashboards:/etc/grafana/trustlend:ro
       - ./infra/oss/grafana/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
     depends_on:
       prometheus:
@@ -300,5 +315,6 @@ volumes:
   postgres-data:
   valkey-data:
   minio-data:
+  alertmanager-data:
   prometheus-data:
   grafana-data:

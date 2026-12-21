@@ -84,6 +84,37 @@ describe("SMTP delivery", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it.each(["smtp://", "smtp:///missing-host", "https://relay.test", "smtp://relay.test:99999"])(
+    "rejects invalid SMTP configuration %s",
+    (url) => {
+      vi.stubEnv("SMTP_URL", url);
+      expect(isEmailConfigured()).toBe(false);
+    },
+  );
+
+  it.each(["a@example.test,b@example.test", "a@example.test\r\n", "x".repeat(255) + "@example.test"])(
+    "skips invalid or multiple recipients",
+    async (address) => {
+      primeUserEmail(address);
+      await sendLoanApprovedEmail({ userId: "user", amount: 10, loanId: "loan" });
+      expect(smtp.sendMail).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("closes failed transports and keeps private relay details out of logs", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      smtp.sendMail.mockRejectedValueOnce(new Error("private relay details"));
+      await sendLoanApprovedEmail({ userId: "user", amount: 10, loanId: "loan" });
+      expect(smtp.close).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledOnce();
+      expect(JSON.stringify(log.mock.calls)).not.toContain("private relay details");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("never falls through to Resend if SMTP is incomplete", async () => {
     vi.stubEnv("SMTP_URL", "");
     vi.stubEnv("RESEND_API_KEY", "test");

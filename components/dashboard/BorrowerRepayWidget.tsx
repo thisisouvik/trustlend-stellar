@@ -8,7 +8,7 @@ import {
   getWalletProviderLabel,
   signTransactionWithWallet,
 } from "@/lib/stellar/wallet";
-import { formatCurrency, formatXlmPrecise } from "@/lib/utils/formatting";
+import { formatCurrency } from "@/lib/utils/formatting";
 import {
   splitRepaymentAcrossLenders,
   type LenderContribution,

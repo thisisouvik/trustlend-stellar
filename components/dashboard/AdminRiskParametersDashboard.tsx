@@ -6,7 +6,6 @@ import {
   InterestRateCurveConfig,
   ProtocolFeeConfig,
   RiskParametersState,
-  RiskParameterUpdateAudit,
   RISK_PARAMETER_BOUNDS,
   generateRateCurvePoints,
   computeBorrowRateBps,
@@ -20,7 +19,6 @@ interface AdminRiskParametersDashboardProps {
 
 export function AdminRiskParametersDashboard({
   initialState,
-  adminEmail,
 }: AdminRiskParametersDashboardProps) {
   const [state, setState] = useState<RiskParametersState>(initialState);
   const [activeTab, setActiveTab] = useState<"collateral" | "curves" | "fees" | "audit">("collateral");

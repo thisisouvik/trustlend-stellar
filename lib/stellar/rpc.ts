@@ -43,7 +43,7 @@ export async function submitPayment(
     throw new Error(`Payment submission rejected (${sent.status}): ${sent.hash}`);
   }
 
-  const hash = sent?.hash ?? tx.hash().toString("hex");
+  const hash = sent?.hash ?? Buffer.from(tx.hash()).toString("hex");
   const result = await server.pollTransaction(hash, { attempts: 30 }).catch((error) => {
     throw new PaymentPendingError(hash, error);
   });

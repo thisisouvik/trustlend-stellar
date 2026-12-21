@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       message: "Transaction fees sponsored successfully.",
-      sponsoredXdr: feeBumpTx.toXDR(),
+      sponsoredXdr: feeBumpTx.toXdr(),
       isSimulated: false
     });
   } catch (error) {

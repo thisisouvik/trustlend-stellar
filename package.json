@@ -44,7 +44,7 @@
     "@opentelemetry/sdk-trace-node": "2.4.0",
     "@radix-ui/react-tooltip": "^1.4.1",
     "@stellar/freighter-api": "^6.0.1",
-    "@stellar/stellar-sdk": "^16.0.1",
+    "@stellar/stellar-sdk": "^17.4.0",
     "@stellar/varial-sdk": "^7.0.0",
     "@upstash/redis": "^1.38.0",
     "@vercel/blob": "^2.8.0",

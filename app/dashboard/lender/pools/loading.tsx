@@ -13,6 +13,7 @@ import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 export default function LenderPoolsLoading() {
   return (
     <WorkspaceFrame
+      loading
       roleLabel="Lender Dashboard"
       heading="Pool Investment"
       description="Deposit XLM into a lending pool and earn passive APR. The pool auto-matches your capital to open borrower requests."

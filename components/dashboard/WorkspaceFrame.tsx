@@ -3,7 +3,7 @@
 import { usePageMotion } from "@/components/PageMotion";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -69,6 +69,7 @@ interface ProfileSummary {
 }
 
 interface WorkspaceFrameProps {
+  loading?: boolean;
   roleLabel: string;
   heading: string;
   description: string;
@@ -126,7 +127,15 @@ function navGroup(href: string) {
   return "Workspace";
 }
 
+function NavigationIcon({ icon: Icon }: { icon: LucideIcon }) {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span aria-hidden="true" className="size-[18px] shrink-0 rounded-full border-2 border-primary border-r-transparent motion-safe:animate-spin" />
+  ) : <Icon size={18} aria-hidden="true" />;
+}
+
 export function WorkspaceFrame({
+  loading = false,
   roleLabel,
   heading,
   description,
@@ -255,7 +264,7 @@ export function WorkspaceFrame({
                     aria-label={item.label}
                     aria-current={resolvedPath === item.href ? "page" : undefined}
                   >
-                    <Icon size={18} aria-hidden="true" />
+                    <NavigationIcon icon={Icon} />
                     <span className="desk-label">{item.label}</span>
                   </Link>
                 );
@@ -304,10 +313,14 @@ export function WorkspaceFrame({
       <div className="desk-account border-t border-border p-3">
         <div className="flex items-center gap-3 rounded-lg p-2">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft font-display text-xs font-bold text-primary-soft-fg">
-            {initials || "U"}
+            {loading ? null : initials || "U"}
           </span>
           <div className="desk-label min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-fg">{displayName}</p>
+            {loading ? (
+              <div className="my-1 h-3 w-20 rounded-full bg-surface-2" aria-hidden="true" />
+            ) : (
+              <p className="truncate text-sm font-semibold text-fg">{displayName}</p>
+            )}
             <p className="truncate text-[11px] text-fg-subtle">{role}</p>
           </div>
           <button
@@ -421,11 +434,11 @@ export function WorkspaceFrame({
           <NotificationWidget />
         </header>
 
-        <main className="desk-main">
+        <main className="desk-main" aria-busy={loading}>
           <div className="desk-heading">
             <div>
               <h1 className="font-display">{heading}</h1>
-              <p>{description}</p>
+              {description && <p>{description}</p>}
             </div>
             {primary && normalizedLinks[0]?.href === resolvedPath && (
               <Link href={primary.href} className="desk-primary">

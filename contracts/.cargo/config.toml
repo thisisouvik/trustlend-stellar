@@ -1,8 +1,8 @@
 # Soroban WASM build configuration
-# Use `stellar contract build` or `cargo build --release --target wasm32-unknown-unknown`
+# Build with `stellar contract build` using Stellar CLI 30 or newer.
 # Do NOT set a default target here — `cargo test` runs on the host target.
 
-[target.wasm32-unknown-unknown]
+[target.wasm32v1-none]
 rustflags = [
     "-C", "link-arg=--stack-first",
 ]

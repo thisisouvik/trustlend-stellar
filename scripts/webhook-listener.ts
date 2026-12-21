@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { eq } from "drizzle-orm";
-import { rpc, xdr, scValToNative } from "@stellar/stellar-sdk";
+import { rpc, scValToNative } from "@stellar/stellar-sdk";
 import { getDb } from "@/lib/db/client";
 import { webhookEndpoints } from "@/lib/db/schema";
 import { enqueueWebhook } from "@/lib/worker/queue";
@@ -177,36 +177,37 @@ async function startListener() {
           if (evt.ledger > latestLedger) latestLedger = evt.ledger;
           if (evt.type !== "contract") continue;
 
-          // Parse topics
-          // Assuming topics[0] is the primary event type, e.g. "loan_originated"
-          const primaryTopic = evt.topic[0]; 
-          let topicName = "";
+          let topicName: unknown;
+          let action: unknown;
+          let data: unknown;
           try {
-             // In stellar-sdk v16, topic array contains xdr.ScVal
-             topicName = scValToNative(evt.topic[0]);
-          } catch(e) {
-             continue; // Unable to parse topic natively
+            [topicName, action] = evt.topic.slice(0, 2).map(scValToNative);
+            data = scValToNative(evt.value);
+          } catch {
+            continue;
           }
 
-          if (topicName === "loan_originated") {
-            const dataVal = evt.value;
-            let loanData;
-            try {
-               loanData = scValToNative(dataVal) as Record<string, unknown>;
-            } catch(e) {
-               continue;
-            }
+          let borrower: unknown;
+          let amount: unknown;
+          if (topicName === "loan" && action === "active" && typeof data === "number") {
+            const { readOnchainLoan } = await import("@/lib/stellar/onchain-lifecycle");
+            const loan = await readOnchainLoan(data);
+            borrower = loan.borrower;
+            amount = loan.amountStroops;
+          } else if (topicName === "loan_originated" && data && typeof data === "object") {
+            const loan = data as Record<string, unknown>;
+            borrower = loan.borrower;
+            amount = loan.amount ?? loan.principal_amount;
+          } else {
+            continue;
+          }
 
-            // TrustLend amount in stroops (10^7)
-            const amountStroops = (loanData.amount as bigint) || (loanData.principal_amount as bigint) || 0n;
-            const amountXLM = Number(amountStroops) / 10000000;
-            
-            if (amountXLM >= LARGE_LOAN_THRESHOLD_XLM) {
-              await dispatchWebhooks(evt.id, "loan_originated", {
-                borrower: (loanData.borrower as string) || "Unknown",
-                amountXLM
-              });
-            }
+          const amountXLM = typeof amount === "bigint" ? Number(amount) / 10_000_000 : 0;
+          if (amountXLM >= LARGE_LOAN_THRESHOLD_XLM) {
+            await dispatchWebhooks("loan_originated", {
+              borrower: typeof borrower === "string" ? borrower : "Unknown",
+              amountXLM,
+            });
           }
           // Note: Add other events like liquidation_warning checking here as the protocol evolves
         }

@@ -1,7 +1,10 @@
 #![no_std]
+
 use soroban_sdk::{
-    contract, contractclient, contractimpl, contracttype, symbol_short, token, Address, BytesN, Env,
+    contract, contractclient, contractimpl, contracttype, token, Address, BytesN, Env,
 };
+
+mod events;
 
 #[cfg(test)]
 mod test;
@@ -84,7 +87,8 @@ impl BorrowerLoyaltyContract {
         let _guard = runtime::lock(&env);
         caller.require_auth();
         Self::assert_admin(&env, &caller);
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     pub fn get_admin(env: Env) -> Address {
@@ -142,8 +146,7 @@ impl BorrowerLoyaltyContract {
         env.storage()
             .instance()
             .set(&DataKey::RewardConfig, &config);
-        env.events()
-            .publish((symbol_short!("loyalty"), symbol_short!("config")), ());
+        events::ConfigUpdated {}.publish(&env);
     }
 
     pub fn set_reward_token(env: Env, admin: Address, reward_token: Address) {
@@ -154,10 +157,7 @@ impl BorrowerLoyaltyContract {
         env.storage()
             .instance()
             .set(&DataKey::RewardToken, &reward_token);
-        env.events().publish(
-            (symbol_short!("loyalty"), symbol_short!("token")),
-            reward_token,
-        );
+        events::TokenSet { reward_token }.publish(&env);
     }
 
     pub fn distribute_reward(
@@ -229,10 +229,7 @@ impl BorrowerLoyaltyContract {
             &(total + actual_transferred),
         );
 
-        env.events().publish(
-            (symbol_short!("loyalty"), symbol_short!("reward")),
-            (borrower.clone(), actual_transferred),
-        );
+        events::RewardPaid { borrower: borrower.clone(), amount: actual_transferred }.publish(&env);
 
         token_client.transfer(&contract_addr, &borrower, &actual_transferred);
 

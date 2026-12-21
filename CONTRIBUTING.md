@@ -34,7 +34,7 @@ npm run dev                      # http://localhost:3000
 ```
 
 Contract work additionally needs a Rust toolchain with the
-`wasm32-unknown-unknown` target and the `stellar` CLI — see
+`wasm32v1-none` target and the `stellar` CLI — see
 [docs/getting-started.md](docs/getting-started.md#4-smart-contract-setup-soroban--rust).
 
 ## Branches
@@ -87,7 +87,7 @@ npm run build             # Next.js production build
 cd contracts
 cargo test
 cargo clippy --all-targets -- -D warnings -A clippy::inconsistent_digit_grouping
-cargo build --target wasm32-unknown-unknown --release
+stellar contract build --locked
 ```
 
 Contracts renew live instance and persistent entries when their TTL falls below

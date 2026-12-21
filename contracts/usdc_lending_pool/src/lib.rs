@@ -37,9 +37,12 @@
 
 #![no_std]
 
+
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, token, Address, Env,
+    contract, contractimpl, contracttype, token, Address, Env,
 };
+
+mod events;
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -175,10 +178,7 @@ impl UsdcLendingPool {
             },
         );
 
-        env.events().publish(
-            (symbol_short!("pool"), symbol_short!("init")),
-            (admin, usdc_token, annual_yield_bps),
-        );
+        events::PoolInitialized { admin, usdc_token, annual_yield_bps }.publish(&env);
     }
 
     // ── Core pool functions ───────────────────────────────────────────────────
@@ -241,10 +241,7 @@ impl UsdcLendingPool {
             },
         );
 
-        env.events().publish(
-            (symbol_short!("pool"), symbol_short!("deposit")),
-            (depositor, amount, current_ledger),
-        );
+        events::Deposited { depositor, amount, current_ledger }.publish(&env);
     }
 
     /// Withdraw `amount` of principal plus all earned yield from the pool.
@@ -313,10 +310,7 @@ impl UsdcLendingPool {
         let usdc = Self::usdc_client(&env);
         usdc.transfer(&env.current_contract_address(), &depositor, &total_payout);
 
-        env.events().publish(
-            (symbol_short!("pool"), symbol_short!("withdraw")),
-            (depositor, amount, yield_amount, current_ledger),
-        );
+        events::Withdrawn { depositor, amount, yield_amount, current_ledger }.publish(&env);
     }
 
     /// Pay USDC into the yield reserve.
@@ -339,7 +333,7 @@ impl UsdcLendingPool {
         }
 
         let usdc = Self::usdc_client(&env);
-        usdc.transfer(&funder, &env.current_contract_address(), &amount);
+        usdc.transfer(&funder, env.current_contract_address(), &amount);
 
         // Accrue first: ledgers that elapsed while the reserve was empty earn
         // nothing, so new funding is never applied retroactively.
@@ -348,10 +342,7 @@ impl UsdcLendingPool {
         pool.total_yield_funded += amount;
         Self::save_pool(&env, &pool);
 
-        env.events().publish(
-            (symbol_short!("pool"), symbol_short!("funded")),
-            (funder, amount),
-        );
+        events::PoolFunded { funder, amount }.publish(&env);
     }
 
     // ── View functions ────────────────────────────────────────────────────────
@@ -395,8 +386,7 @@ impl UsdcLendingPool {
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage().instance().set(&DataKey::IsPaused, &true);
-        env.events()
-            .publish((symbol_short!("pool"), symbol_short!("paused")), ());
+        events::Paused {}.publish(&env);
     }
 
     /// Resume deposits and withdrawals (admin only).
@@ -406,8 +396,7 @@ impl UsdcLendingPool {
         admin.require_auth();
         Self::assert_admin(&env, &admin);
         env.storage().instance().set(&DataKey::IsPaused, &false);
-        env.events()
-            .publish((symbol_short!("pool"), symbol_short!("unpaused")), ());
+        events::Unpaused {}.publish(&env);
     }
 
     /// Update the maximum annual yield rate (admin only).
@@ -452,10 +441,7 @@ impl UsdcLendingPool {
             .instance()
             .set(&DataKey::LastRateChangeLedger, &current_ledger);
 
-        env.events().publish(
-            (symbol_short!("pool"), symbol_short!("rate")),
-            new_annual_yield_bps,
-        );
+        events::YieldRateSet { new_annual_yield_bps }.publish(&env);
     }
 
     // ── Internal helpers ──────────────────────────────────────────────────────

@@ -110,7 +110,7 @@ Options:
 
 Prerequisites (checked automatically):
   * Rust with the wasm32 target
-  * Stellar CLI >= 22   cargo install --locked stellar-cli --features opt
+  * Stellar CLI >= 30   cargo install --locked stellar-cli --features opt
 
 Environment overrides:
   MULTISIG_SIGNERS            Comma-separated G... signers (default: admin only)
@@ -270,11 +270,11 @@ function checkStellarCli(): void {
   }
 
   const version = run("stellar", ["--version"], { capture: true });
-  const major = Number(/(\d+)\./.exec(version)?.[1] ?? 0);
+  const major = Number(/^stellar\s+(\d+)\./.exec(version)?.[1] ?? 0);
 
-  if (major > 0 && major < 22) {
+  if (major < 30) {
     die(
-      `Stellar CLI v${major} is too old — v22 or newer is required.`,
+      `Stellar CLI 30 or newer is required. Found ${version.split("\n")[0]}.`,
       "Upgrade with: cargo install --locked stellar-cli --features opt"
     );
   }

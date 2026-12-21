@@ -3,7 +3,7 @@
 use super::*;
 use soroban_sdk::{
     testutils::{Address as _, Events, Ledger},
-    symbol_short, token, vec, Address, Env, IntoVal, Val, Vec,
+    symbol_short, token, vec, Address, Env, IntoVal,
 };
 
 const WINDOW_SECONDS: u64 = 180;
@@ -122,18 +122,6 @@ fn test_create_hold_sets_expected_expiry_window() {
     assert_eq!(hold.status, EscrowStatus::Held);
 }
 
-/// Events emitted by the escrow contract itself in the last invocation,
-/// leaving out the token contract's own `transfer` events.
-fn escrow_events(env: &Env, contract_id: &Address) -> Vec<(Address, Vec<Val>, Val)> {
-    let mut out = Vec::new(env);
-    for event in env.events().all().iter() {
-        if event.0 == *contract_id {
-            out.push_back(event);
-        }
-    }
-    out
-}
-
 #[test]
 fn test_deposit_and_withdraw_emit_events() {
     let (env, contract_id, _admin, lender, borrower, token) = setup();
@@ -145,7 +133,7 @@ fn test_deposit_and_withdraw_emit_events() {
     let escrow_id = client.create_hold(&lender, &borrower, &pool_id, &token, &amount);
 
     assert_eq!(
-        escrow_events(&env, &contract_id),
+        env.events().all().filter_by_contract(&contract_id),
         vec![
             &env,
             (
@@ -161,7 +149,7 @@ fn test_deposit_and_withdraw_emit_events() {
     client.revoke_hold(&lender, &escrow_id);
 
     assert_eq!(
-        escrow_events(&env, &contract_id),
+        env.events().all().filter_by_contract(&contract_id),
         vec![
             &env,
             (

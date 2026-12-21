@@ -4,6 +4,7 @@ use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, Vec};
 
 /// Price precision: 7 decimal places (matching XLM stroops convention).
 /// 10_000_000 = 1.0 in base units.
+#[cfg(test)]
 const PRICE_PRECISION: i128 = 10_000_000;
 
 #[contracttype]
@@ -205,7 +206,7 @@ mod test {
         (env, contract_id, admin)
     }
 
-    fn client(env: &Env, contract_id: &soroban_sdk::Address) -> MockOracleContractClient {
+    fn client<'a>(env: &'a Env, contract_id: &Address) -> MockOracleContractClient<'a> {
         MockOracleContractClient::new(env, contract_id)
     }
 

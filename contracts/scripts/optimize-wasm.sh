@@ -3,11 +3,11 @@
 # Requires: `cargo install wasm-opt` or system package (binaryen)
 #
 # Usage: bash optimize-wasm.sh [target_dir]
-# Default target dir: target/wasm32-unknown-unknown/release
+# Default target dir: target/wasm32v1-none/release
 
 set -euo pipefail
 
-TARGET_DIR="${1:-target/wasm32-unknown-unknown/release}"
+TARGET_DIR="${1:-target/wasm32v1-none/release}"
 OPT_LEVEL="${2:--Oz}"
 
 if ! command -v wasm-opt &>/dev/null; then

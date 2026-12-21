@@ -4,7 +4,7 @@
 # Usage: .\optimize-wasm.ps1 [-TargetDir <path>] [-OptLevel <flag>]
 
 param(
-    [string]$TargetDir = "target\wasm32-unknown-unknown\release",
+    [string]$TargetDir = "target\wasm32v1-none\release",
     [string]$OptLevel = "-Oz"
 )
 

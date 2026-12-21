@@ -1,8 +1,11 @@
 #![no_std]
+
 use soroban_sdk::{
-    contract, contractclient, contractimpl, contracttype, symbol_short, token, Address, BytesN,
+    contract, contractclient, contractimpl, contracttype, token, Address, BytesN,
     Env, Vec,
 };
+
+mod events;
 
 #[cfg(test)]
 mod test;
@@ -117,7 +120,8 @@ impl TreasuryContract {
         if caller != admin {
             panic!("Unauthorised caller");
         }
-        env.deployer().update_current_contract_wasm(new_wasm_hash);
+        env.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash));
     }
 
     /// Update 50/50 split ratios (admin only).
@@ -211,10 +215,12 @@ impl TreasuryContract {
 
         if received > 0 {
             Self::credit_fees(&env, &fee_token, received);
-            env.events().publish(
-                (symbol_short!("treasury"), symbol_short!("collect")),
-                (lending_contract, fee_token, received),
-            );
+            events::FeesCollected {
+                lending_contract,
+                asset_token: fee_token,
+                amount: received,
+            }
+            .publish(&env);
         }
 
         received
@@ -246,10 +252,7 @@ impl TreasuryContract {
         }
 
         Self::credit_fees(&env, &asset_token, amount);
-        env.events().publish(
-            (symbol_short!("treasury"), symbol_short!("collect")),
-            (lending_contract, asset_token, amount),
-        );
+        events::FeesCollected { lending_contract, asset_token, amount }.publish(&env);
     }
 
     /// Deposit fee tokens directly into the Treasury.
@@ -264,16 +267,13 @@ impl TreasuryContract {
 
         token::Client::new(&env, &asset_token).transfer(
             &from,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &amount,
         );
 
         Self::credit_fees(&env, &asset_token, amount);
 
-        env.events().publish(
-            (symbol_short!("treasury"), symbol_short!("deposit")),
-            (from, asset_token, amount),
-        );
+        events::Deposited { from, asset_token, amount }.publish(&env);
     }
 
     /// Distribute Treasury holdings (e.g. 50% to Insurance Fund, 50% to DAO).
@@ -341,10 +341,7 @@ impl TreasuryContract {
             .instance()
             .set(&DataKey::DistributionCount, &new_count);
 
-        env.events().publish(
-            (symbol_short!("treasury"), symbol_short!("distrib")),
-            (asset_token, insurance_amount, dao_amount),
-        );
+        events::Distributed { asset_token, insurance_amount, dao_amount }.publish(&env);
 
         (insurance_amount, dao_amount)
     }

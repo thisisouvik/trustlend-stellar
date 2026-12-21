@@ -27,6 +27,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: wasm32v1-none
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
@@ -35,7 +36,9 @@ jobs:
 
       - name: Run Clippy
         working-directory: ./contracts
-        run: cargo clippy --all-targets -- -D warnings -A clippy::inconsistent_digit_grouping
+        run: |
+          cargo clippy --workspace --locked --all-targets -- -D warnings -A clippy::inconsistent_digit_grouping
+          cargo clippy --manifest-path mocks/Cargo.toml --workspace --locked --all-targets -- -D warnings -A clippy::inconsistent_digit_grouping
 
   audit:
     name: Run Cargo Audit
@@ -44,33 +47,44 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
 
-      - name: Generate lockfile
-        working-directory: ./contracts
-        run: cargo generate-lockfile
-
-      - name: Verify Soroban host version
+      - name: Verify Soroban dependency versions
         working-directory: ./contracts
         shell: bash
         run: |
-          host_version="$(cargo tree -i soroban-env-host --depth 0 | sed -n 's/^soroban-env-host v//p')"
-          if [ -z "$host_version" ] || [ "$(printf '%s\n22.1.1\n' "$host_version" | sort -V | head -n1)" != "22.1.1" ]; then
-            echo "soroban-env-host must resolve to 22.1.1 or newer; found: ${host_version:-unknown}"
-            exit 1
-          fi
-
-      - name: Verify Stellar XDR version
-        working-directory: ./contracts
-        shell: bash
-        run: |
-          xdr_version="$(cargo tree -i stellar-xdr --depth 0 | sed -n 's/^stellar-xdr v//p')"
-          if [ -z "$xdr_version" ] || [ "$(printf '%s\n21.2.0\n' "$xdr_version" | sort -V | head -n1)" != "21.2.0" ]; then
-            echo "stellar-xdr must resolve to 21.2.0 or newer; found: ${xdr_version:-unknown}"
-            exit 1
-          fi
+          check_floor() {
+            local package=$1 minimum=$2
+            local versions
+            versions="$(awk -v package="$package" '$1 == package { sub(/^v/, "", $2); print $2 }' <<< "$tree")"
+            if [[ -z "$versions" ]]; then
+              echo "$package was not found in $manifest"
+              return 1
+            fi
+            while IFS= read -r version; do
+              if [[ "$version" == *-* || "$(printf '%s\n' "$version" "$minimum" | sort -V | head -n1)" != "$minimum" ]]; then
+                echo "$package must resolve to $minimum or newer in $manifest; found $version"
+                return 1
+              fi
+            done <<< "$versions"
+          }
+          for manifest in Cargo.toml mocks/Cargo.toml; do
+            tree="$(cargo tree --manifest-path "$manifest" --workspace --locked --prefix none --format '{p}')"
+            check_floor soroban-sdk 30.0.0
+            check_floor soroban-sdk-macros 30.0.0
+            check_floor soroban-env-host 30.0.0
+            check_floor stellar-xdr 30.0.0
+          done
 
       - name: Run Cargo Audit
         working-directory: ./contracts
-        run: cargo audit --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2024-0388 --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0387
+        run: |
+          # The locked curve25519-dalek 4.1.3 can only use the affected
+          # AVX-512 backend on nightly. This workspace builds with stable Rust.
+          for lockfile in Cargo.lock mocks/Cargo.lock; do
+            cargo audit --file "$lockfile" --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2024-0388 --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
+          done

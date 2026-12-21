@@ -35,7 +35,7 @@ Install these tools on your machine before cloning the repo.
 ```bash
 node --version   # Should be >= 20.x
 npm --version    # Should be >= 10.x
-rustc --version  # Should be >= 1.80
+rustc --version  # Should be >= 1.91
 cargo --version  # Should match rustc
 ```
 
@@ -48,17 +48,17 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source ~/.cargo/env
 ```
 
-### Install the `wasm32-unknown-unknown` Target
+### Install the `wasm32v1-none` Target
 
 Soroban contracts compile to WebAssembly. Add the target:
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 ```
 
 ### Install the Soroban CLI
 
-The Soroban CLI (`stellar`) is used to deploy and interact with contracts:
+Stellar CLI 30 or newer builds, deploys, and interacts with the contracts:
 
 ```bash
 cargo install stellar-cli --locked
@@ -196,10 +196,12 @@ The contracts live in the `contracts/` directory — a Cargo workspace with 16 c
 
 ```bash
 cd contracts
-cargo build --target wasm32-unknown-unknown --release
+stellar contract build --locked
 ```
 
-This compiles each contract to a `.wasm` binary in `contracts/target/wasm32-unknown-unknown/release/`.
+This compiles each contract to a `.wasm` binary in `contracts/target/wasm32v1-none/release/`.
+
+The SDK 30 contract events retain their existing topic order and positional, scalar, or void XDR payloads. Sparse event encoding applies to map payloads and can omit fields whose values are void. Indexers should allow missing optional fields when consuming new map events.
 
 ### 4.2 Run Contract Tests
 
@@ -424,10 +426,10 @@ Add this line to your `~/.bashrc` or `~/.zshrc`.
 
 ### `cargo test` fails with WASM-related errors
 
-Make sure the `wasm32-unknown-unknown` target is installed:
+Make sure the `wasm32v1-none` target is installed:
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 ```
 
 ### `npm install` fails

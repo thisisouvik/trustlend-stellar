@@ -1,10 +1,10 @@
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
-import { getLenderDashboardMetrics, presentLenderMetrics } from "@/lib/dashboard/metrics";
+import { lenderSummary, readSection } from "@/lib/dashboard/lender-data";
+import { LenderUnavailable } from "@/components/dashboard/LenderUnavailable";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { readMetadata } from "@/lib/db/metadata";
-import { getProfile } from "@/lib/db/queries";
 import { ledgerToRow, poolToRow, positionToRow } from "@/lib/db/rows";
 import { ledgerTransactions, lendingPools, poolPositions } from "@/lib/db/schema";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
@@ -16,28 +16,27 @@ import { LenderPortfolioYieldAnalytics } from "@/components/dashboard/LenderPort
 
 export default async function LenderPortfolioPage() {
   const { user } = await requireAuthenticatedUser("lender");
-  const metrics = await getLenderDashboardMetrics(user.id);
+  const metrics = await lenderSummary(user.id);
 
   const db = getDb();
 
-  // 1. Pool positions, profile, lending pools, and both sides of the P2P ledger
-  const [positionRows, profile, poolRows, p2pFundRows, p2pRepayRows] = db
-    ? await Promise.all([
-        db
-          .select()
-          .from(poolPositions)
-          .where(eq(poolPositions.lenderId, user.id))
-          .orderBy(desc(poolPositions.openedAt))
-          .limit(20),
-        getProfile(db, user.id),
-        db.select().from(lendingPools),
-        db
-          .select()
-          .from(ledgerTransactions)
-          .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "loan_fund"))),
-        db.select().from(ledgerTransactions).where(eq(ledgerTransactions.refType, "loan_repay")),
-      ])
-    : [[], null, [], [], []];
+  // 1. Pool positions, lending pools, and both sides of the P2P ledger
+  const data = db && await readSection("portfolio", Promise.all([
+    db
+      .select()
+      .from(poolPositions)
+      .where(eq(poolPositions.lenderId, user.id))
+      .orderBy(desc(poolPositions.openedAt))
+      .limit(20),
+    db.select().from(lendingPools),
+    db
+      .select()
+      .from(ledgerTransactions)
+      .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "loan_fund"))),
+    db.select().from(ledgerTransactions).where(eq(ledgerTransactions.refType, "loan_repay")),
+  ]));
+  if (!data) return <LenderUnavailable user={user} path="/dashboard/lender/portfolio" heading="Portfolio & Yield Analytics" metrics={metrics} />;
+  const [positionRows, poolRows, p2pFundRows, p2pRepayRows] = data;
 
   const positions = positionRows.map(positionToRow);
   const pools = poolRows.map(poolToRow);
@@ -79,8 +78,8 @@ export default async function LenderPortfolioPage() {
       heading="Portfolio & Yield Analytics"
       description="Track historical APY yield, projected future returns, and earnings breakdown across lending pools."
       email={user.email ?? null}
-      userName={String(user.fullName ?? profile?.full_name ?? "")}
-      metrics={presentLenderMetrics(metrics)}
+      userName={user.fullName}
+      metrics={metrics}
       currentPath="/dashboard/lender/portfolio"
       links={lenderNavLinks}
     >

@@ -13,21 +13,8 @@ import { ledgerTransactions, loanRepayments, loans as loansTable, poolPositions,
 import { formatCurrency } from "@/lib/utils/formatting";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import { LenderUtilizationChart } from "@/components/dashboard/LenderUtilizationChart";
+import { readSection } from "@/lib/dashboard/lender-data";
 import Link from "next/link";
-
-// Only optional reads belong here. Authentication and redirects must propagate.
-async function readSection<T>(section: string, query: PromiseLike<T>): Promise<T | null> {
-  try {
-    return await query;
-  } catch (error) {
-    // Drizzle error messages can include query parameters and account details.
-    const cause = error instanceof Error ? error.cause : undefined;
-    const code = cause && typeof cause === "object" && "code" in cause ? cause.code : null;
-    console.error("[lender] unavailable", section,
-      typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : "unknown");
-    return null;
-  }
-}
 
 export default async function LenderHomePage() {
   const { user } = await requireAuthenticatedUser("lender");

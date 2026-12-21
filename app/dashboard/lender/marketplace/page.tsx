@@ -1,10 +1,8 @@
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { LoanMarketplace } from "@/components/dashboard/LoanMarketplace";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
-import {
-  getLenderDashboardMetrics,
-  presentLenderMetrics,
-} from "@/lib/dashboard/metrics";
+import { lenderSummary, readSection } from "@/lib/dashboard/lender-data";
+import { LenderUnavailable } from "@/components/dashboard/LenderUnavailable";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import {
   buildStellarTxVerificationUrl,
@@ -12,7 +10,7 @@ import {
 } from "@/lib/stellar/explorer";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { getMarketplaceLoansPage, getProfile } from "@/lib/db/queries";
+import { getMarketplaceLoansPage } from "@/lib/db/queries";
 import { metaString } from "@/lib/db/metadata";
 import { ledgerToRow } from "@/lib/db/rows";
 import { ledgerTransactions } from "@/lib/db/schema";
@@ -66,26 +64,25 @@ export default async function LenderMarketplacePage({
   const { user } = await requireAuthenticatedUser("lender");
   const walletAddress =
     String(user.walletAddress ?? "") || null;
-  const metrics = await getLenderDashboardMetrics(user.id);
+  const metrics = await lenderSummary(user.id);
 
   const db = getDb();
 
-  const [fundedTxRows, openLoansPage] = await Promise.all([
+  const data = db && await readSection("marketplace", Promise.all([
     db
-      ? db
-          .select()
-          .from(ledgerTransactions)
-          .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "loan_fund")))
-          .orderBy(desc(ledgerTransactions.createdAt))
-          .limit(20)
-      : Promise.resolve([]),
+      .select()
+      .from(ledgerTransactions)
+      .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "loan_fund")))
+      .orderBy(desc(ledgerTransactions.createdAt))
+      .limit(20),
     getMarketplaceLoansPage(db, { cursor, sort, maxDurationDays, highReputationOnly }),
-  ]);
+  ]));
+  if (!data) return <LenderUnavailable user={user} path="/dashboard/lender/marketplace" heading="Loan Marketplace" metrics={metrics} />;
+  const [fundedTxRows, openLoansPage] = data;
 
   const fundedTxs = fundedTxRows.map(ledgerToRow);
   const marketplaceLoans = openLoansPage.loans;
   const hasFilters = highReputationOnly || maxDurationDays !== null;
-  const profile = await getProfile(db, user.id);
 
   return (
     <WorkspaceFrame
@@ -93,10 +90,8 @@ export default async function LenderMarketplacePage({
       heading="Loan Marketplace"
       description="Browse open borrower requests. Fund directly with Varial or Albedo - XLM goes straight to the borrower's Stellar wallet. Full on-chain transparency."
       email={user.email ?? null}
-      userName={String(
-        user.fullName ?? profile?.full_name ?? "",
-      )}
-      metrics={presentLenderMetrics(metrics)}
+      userName={user.fullName}
+      metrics={metrics}
       currentPath="/dashboard/lender/marketplace"
       profilePath="/dashboard/lender/profile"
       showProfileAlert={false}

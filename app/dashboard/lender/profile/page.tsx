@@ -1,14 +1,13 @@
+import { eq } from "drizzle-orm";
+import { profiles } from "@/lib/db/schema";
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { ProfileSettingsForm } from "@/components/dashboard/ProfileSettingsForm";
 import { KycVerificationWidget } from "@/components/dashboard/KycVerificationWidget";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
-import {
-  getLenderDashboardMetrics,
-  presentLenderMetrics,
-} from "@/lib/dashboard/metrics";
+import { lenderSummary, readSection } from "@/lib/dashboard/lender-data";
+import { LenderUnavailable } from "@/components/dashboard/LenderUnavailable";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import { getDb } from "@/lib/db/client";
-import { getProfile } from "@/lib/db/queries";
 
 const KYC_CONFIG: Record<
   string,
@@ -22,9 +21,19 @@ const KYC_CONFIG: Record<
 
 export default async function LenderProfilePage() {
   const { user } = await requireAuthenticatedUser("lender");
-  const metrics = await getLenderDashboardMetrics(user.id);
+  const metrics = await lenderSummary(user.id);
 
-  const profile = await getProfile(getDb(), user.id);
+  const db = getDb();
+  const rows = db && await readSection("profile", db.select({
+    phone: profiles.phone,
+    date_of_birth: profiles.dateOfBirth,
+    kyc_status: profiles.kycStatus,
+    government_id_url: profiles.governmentIdUrl,
+    kyc_submitted_at: profiles.kycSubmittedAt,
+    kyc_provider_id: profiles.kycProviderId,
+  }).from(profiles).where(eq(profiles.id, user.id)).limit(1));
+  if (!rows) return <LenderUnavailable user={user} path="/dashboard/lender/profile" heading="Profile Settings & Security" metrics={metrics} />;
+  const profile = rows[0];
 
   const kycStatusKey = String(profile?.kyc_status ?? "pending") as keyof typeof KYC_CONFIG;
   const kycInfo = KYC_CONFIG[kycStatusKey] ?? KYC_CONFIG.pending;
@@ -36,8 +45,8 @@ export default async function LenderProfilePage() {
       heading="Profile Settings & Security"
       description="Update your personal details and complete required compliance checks to manage lending pools."
       email={user.email ?? null}
-      userName={String(user.fullName ?? profile?.full_name ?? "")}
-      metrics={presentLenderMetrics(metrics)}
+      userName={user.fullName}
+      metrics={metrics}
       currentPath="/dashboard/lender/profile"
       links={lenderNavLinks}
     >
@@ -48,7 +57,7 @@ export default async function LenderProfilePage() {
             Provide accurate details to generate your on-chain KYC certificate for lender compliance.
           </p>
           <ProfileSettingsForm
-            initialName={String(profile?.full_name ?? "")}
+            initialName={user.fullName}
             initialPhone={String(profile?.phone ?? "")}
             initialDob={profile?.date_of_birth ? String(profile.date_of_birth) : ""}
             kycStatus={kycStatusKey}
@@ -135,7 +144,7 @@ export default async function LenderProfilePage() {
               <li>
                 <span>Role</span>
                 <span style={{ fontSize: "0.75rem", background: "color-mix(in srgb, var(--accent) 8%, transparent)", color: "var(--accent-hover)", padding: "0.2rem 0.6rem", borderRadius: "999px", fontWeight: 600, textTransform: "capitalize" }}>
-                  {String(profile?.role ?? "lender")}
+                  {user.role}
                 </span>
               </li>
               <li>

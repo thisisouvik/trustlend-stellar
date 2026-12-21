@@ -1,10 +1,10 @@
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
-import { getLenderDashboardMetrics, presentLenderMetrics } from "@/lib/dashboard/metrics";
+import { lenderSummary, readSection } from "@/lib/dashboard/lender-data";
+import { LenderUnavailable } from "@/components/dashboard/LenderUnavailable";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { readMetadata } from "@/lib/db/metadata";
-import { getProfile } from "@/lib/db/queries";
 import { ledgerToRow } from "@/lib/db/rows";
 import { ledgerTransactions } from "@/lib/db/schema";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
@@ -13,32 +13,30 @@ import { LenderHistoryClient } from "./client";
 
 export default async function LenderHistoryPage() {
   const { user } = await requireAuthenticatedUser("lender");
-  const metrics = await getLenderDashboardMetrics(user.id);
+  const metrics = await lenderSummary(user.id);
   const db = getDb();
 
-  // Profile data
-  const profile = await getProfile(db, user.id);
 
   // Fetch initial transactions with limit for server-side rendering
   const PAGE_SIZE = 20;
 
-  const [userTxs, allRepays] = db
-    ? await Promise.all([
-        db
-          .select()
-          .from(ledgerTransactions)
-          .where(eq(ledgerTransactions.userId, user.id))
-          .orderBy(desc(ledgerTransactions.createdAt))
-          .limit(PAGE_SIZE + 1),
-        // Incoming repayments are written by the borrower; match on metadata.
-        db
-          .select()
-          .from(ledgerTransactions)
-          .where(eq(ledgerTransactions.refType, "loan_repay"))
-          .orderBy(desc(ledgerTransactions.createdAt))
-          .limit(200),
-      ])
-    : [[], []];
+  const data = db && await readSection("history", Promise.all([
+    db
+      .select()
+      .from(ledgerTransactions)
+      .where(eq(ledgerTransactions.userId, user.id))
+      .orderBy(desc(ledgerTransactions.createdAt))
+      .limit(PAGE_SIZE + 1),
+    // Incoming repayments are written by the borrower; match on metadata.
+    db
+      .select()
+      .from(ledgerTransactions)
+      .where(eq(ledgerTransactions.refType, "loan_repay"))
+      .orderBy(desc(ledgerTransactions.createdAt))
+      .limit(200),
+  ]));
+  if (!data) return <LenderUnavailable user={user} path="/dashboard/lender/history" heading="Transaction History" metrics={metrics} />;
+  const [userTxs, allRepays] = data;
 
   const hasMore = userTxs.length > PAGE_SIZE;
   const items = userTxs.slice(0, PAGE_SIZE).map(ledgerToRow);
@@ -107,10 +105,8 @@ export default async function LenderHistoryPage() {
       heading="Transaction History"
       description="A full chronological record of every investment, pool deposit, and repayment — fully verifiable on-chain."
       email={user.email ?? null}
-      userName={String(
-        user.fullName ?? profile?.full_name ?? ""
-      )}
-      metrics={presentLenderMetrics(metrics)}
+      userName={user.fullName}
+      metrics={metrics}
       currentPath="/dashboard/lender/history"
       links={lenderNavLinks}
     >

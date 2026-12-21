@@ -4,16 +4,13 @@ import { InteractiveLineChart } from "@/components/dashboard/InteractiveLineChar
 import { LenderEarningsEstimator } from "@/components/dashboard/LenderEarningsEstimator";
 import { selectEstimatorAprBps } from "@/lib/dashboard/lender-earnings";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
-import {
-  getLenderDashboardMetrics,
-  presentLenderMetrics,
-} from "@/lib/dashboard/metrics";
+import { lenderSummary, readSection } from "@/lib/dashboard/lender-data";
+import { LenderUnavailable } from "@/components/dashboard/LenderUnavailable";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { metaString } from "@/lib/db/metadata";
-import { getProfile } from "@/lib/db/queries";
 import { ledgerToRow, poolToRow, positionToRow } from "@/lib/db/rows";
-import { ledgerTransactions, lendingPools, poolPositions } from "@/lib/db/schema";
+import { ledgerTransactions, lendingPools, poolPositions, profiles } from "@/lib/db/schema";
 import { lenderNavLinks } from "@/lib/dashboard/lender-links";
 import { formatCurrency, formatXlmPrecise } from "@/lib/utils/formatting";
 import {
@@ -24,34 +21,35 @@ import { STELLAR_TESTNET } from "@/lib/stellar/testnet";
 
 export default async function LenderPoolsPage() {
   const { user } = await requireAuthenticatedUser("lender");
-  const metrics = await getLenderDashboardMetrics(user.id);
+  const metrics = await lenderSummary(user.id);
   const db = getDb();
 
   const walletAddress =
     String(user.walletAddress ?? "") || null;
 
-  const [poolRows, positionRows, profile, txHistoryRows] = db
-    ? await Promise.all([
-        db.select().from(lendingPools).orderBy(desc(lendingPools.createdAt)).limit(8),
-        db
-          .select()
-          .from(poolPositions)
-          .where(eq(poolPositions.lenderId, user.id))
-          .orderBy(asc(poolPositions.openedAt)),
-        getProfile(db, user.id),
-        db
-          .select()
-          .from(ledgerTransactions)
-          .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "pool_position")))
-          .orderBy(desc(ledgerTransactions.createdAt))
-          .limit(10),
-      ])
-    : [[], [], null, []];
+  const data = db && await readSection("pools", Promise.all([
+    db.select().from(lendingPools).orderBy(desc(lendingPools.createdAt)).limit(8),
+    db
+      .select()
+      .from(poolPositions)
+      .where(eq(poolPositions.lenderId, user.id))
+      .orderBy(asc(poolPositions.openedAt)),
+    readSection("verification status", db.select({ kycStatus: profiles.kycStatus })
+      .from(profiles).where(eq(profiles.id, user.id)).limit(1)),
+    db
+      .select()
+      .from(ledgerTransactions)
+      .where(and(eq(ledgerTransactions.userId, user.id), eq(ledgerTransactions.refType, "pool_position")))
+      .orderBy(desc(ledgerTransactions.createdAt))
+      .limit(10),
+  ]));
+  if (!data) return <LenderUnavailable user={user} path="/dashboard/lender/pools" heading="Pool Investment" metrics={metrics} />;
+  const [poolRows, positionRows, verification, txHistoryRows] = data;
 
   const pools = poolRows.map(poolToRow);
   const positions = positionRows.map(positionToRow);
   const txHistory = txHistoryRows.map(ledgerToRow);
-  const isKycVerified = profile?.kyc_status === "verified";
+  const isKycVerified = verification?.[0]?.kycStatus === "verified";
 
   const totalDeployed = positions.reduce(
     (s, p) => s + Number(p.principal_amount ?? 0),
@@ -133,16 +131,15 @@ export default async function LenderPoolsPage() {
       heading="Pool Investment"
       description="Deposit XLM into a lending pool and earn passive APR. The pool auto-matches your capital to open borrower requests."
       email={user.email ?? null}
-      userName={String(
-        user.fullName ?? profile?.full_name ?? "",
-      )}
-      metrics={presentLenderMetrics(metrics)}
+      userName={user.fullName}
+      metrics={metrics}
       currentPath="/dashboard/lender/pools"
       profilePath="/dashboard/lender/profile"
       showProfileAlert={false}
       links={lenderNavLinks}
     >
       <div className="workspace-stack">
+        {!verification && <p role="status" className="workspace-card">Verification status unavailable. Pool deposits require confirmed verification.</p>}
         {/* ── Available to Invest banner ────────────────────────── */}
         <section aria-label="Available to Invest">
           <article

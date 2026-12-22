@@ -60,6 +60,7 @@ FROM dependencies AS worker
 COPY tsconfig.json ./
 COPY lib ./lib
 COPY scripts ./scripts
+COPY types ./types
 USER node
 CMD ["./node_modules/.bin/tsx", "scripts/worker.ts"]
 

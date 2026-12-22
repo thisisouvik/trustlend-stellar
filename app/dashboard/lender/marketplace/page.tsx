@@ -1,5 +1,5 @@
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
-import { LoanMarketplace } from "@/components/dashboard/LoanMarketplace";
+import { LoanMarketplace } from "@/components/dashboard/lender/LoanMarketplace";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
 import { lenderSummary, readSection } from "@/lib/dashboard/lender-data";
 import { LenderUnavailable } from "@/components/dashboard/LenderUnavailable";

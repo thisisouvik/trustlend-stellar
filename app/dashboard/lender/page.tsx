@@ -1,4 +1,4 @@
-import { LendingActions } from "@/components/dashboard/LendingActions";
+import { LendingActions } from "@/components/dashboard/lender/LendingActions";
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { WalletCard } from "@/components/dashboard/WalletCard";
 import { requireAuthenticatedUser } from "@/lib/auth/session";

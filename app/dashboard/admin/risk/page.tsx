@@ -12,7 +12,7 @@ import {
   INITIAL_RISK_AUDIT_LOG,
   RiskParametersState,
 } from "@/lib/risk/parameters";
-import { AdminRiskParametersDashboard } from "@/components/dashboard/AdminRiskParametersDashboard";
+import { AdminRiskParametersDashboard } from "@/components/dashboard/admin/AdminRiskParametersDashboard";
 
 export const metadata = {
   title: "Risk Parameters Dashboard — TrustLend Admin",

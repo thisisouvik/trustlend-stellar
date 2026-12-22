@@ -9,7 +9,7 @@ import {
   parsePageParam,
   riskBadgeTone,
 } from "@/lib/dashboard/admin-users";
-import { AdminUsersTable, type AdminUserRow } from "@/components/dashboard/AdminUsersTable";
+import { AdminUsersTable, type AdminUserRow } from "@/components/dashboard/admin/AdminUsersTable";
 
 describe("admin user badge tones", () => {
   it.each([

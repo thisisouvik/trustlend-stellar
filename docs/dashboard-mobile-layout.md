@@ -5,8 +5,8 @@ The dashboard uses two different row layouts. Only the tables inherit the
 
 | Component | Layout in the source |
 | --- | --- |
-| [Marketplace](../components/dashboard/LoanMarketplace.tsx), [admin loans](../app/dashboard/admin/loans/page.tsx) and [admin users](../components/dashboard/AdminUsersTable.tsx) | A table sits inside a wrapper with horizontal scrolling enabled. |
-| [Borrower history](../components/dashboard/TransactionList.tsx) and [lender history](../components/dashboard/LenderTransactionList.tsx) | Rows use wrapping flex containers. Some individual links keep their labels on one line. |
+| [Marketplace](../components/dashboard/lender/LoanMarketplace.tsx), [admin loans](../app/dashboard/admin/loans/page.tsx) and [admin users](../components/dashboard/admin/AdminUsersTable.tsx) | A table sits inside a wrapper with horizontal scrolling enabled. |
+| [Borrower history](../components/dashboard/borrower/TransactionList.tsx) and [lender history](../components/dashboard/lender/LenderTransactionList.tsx) | Rows use wrapping flex containers. Some individual links keep their labels on one line. |
 | [Workspace frame](../components/dashboard/WorkspaceFrame.tsx) | The mobile drawer uses a native dialog. The desktop sidebar uses an aside. Both render the same navigation content. |
 
 ## What the widths mean

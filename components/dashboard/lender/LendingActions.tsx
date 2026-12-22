@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight, Landmark, Store } from "lucide-react";
-import { DashboardCard, DetailHeader } from "./Capitalio";
+import { DashboardCard, DetailHeader } from "../Capitalio";
 
 interface LendingActionsProps {
   openLoans: number;

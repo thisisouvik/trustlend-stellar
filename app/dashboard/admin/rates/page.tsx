@@ -4,7 +4,7 @@ import { requireTradeVaultAdmin } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { getAdminDashboardMetrics, presentAdminMetrics } from "@/lib/dashboard/metrics";
 import { getActiveRateConfigs, getRateConfigHistory } from "@/lib/loans/rate-config";
-import { AdminInterestRatesDashboard } from "@/components/dashboard/AdminInterestRatesDashboard";
+import { AdminInterestRatesDashboard } from "@/components/dashboard/admin/AdminInterestRatesDashboard";
 
 export const metadata = {
   title: "Interest Rates — TrustLend Admin",

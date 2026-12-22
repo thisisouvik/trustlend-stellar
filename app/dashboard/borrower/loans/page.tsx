@@ -1,5 +1,5 @@
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
-import { BorrowerForms } from "@/components/dashboard/BorrowerForms";
+import { BorrowerForms } from "@/components/dashboard/borrower/BorrowerForms";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
 import { getBorrowerDashboardMetrics, presentBorrowerMetrics } from "@/lib/dashboard/metrics";
 import { borrowerNavLinks } from "@/lib/dashboard/borrower-links";

@@ -1,9 +1,9 @@
 import { presentBorrowerMetrics, presentLenderMetrics } from "@/lib/dashboard/metrics";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AdminOverview } from "@/components/dashboard/AdminOverview";
-import { VerificationCard } from "@/components/dashboard/VerificationCard";
-import { LendingActions } from "@/components/dashboard/LendingActions";
+import { AdminOverview } from "@/components/dashboard/admin/AdminOverview";
+import { VerificationCard } from "@/components/dashboard/borrower/VerificationCard";
+import { LendingActions } from "@/components/dashboard/lender/LendingActions";
 import { StatCard } from "@/components/ui/stat-card";
 
 describe("dashboard summaries", () => {

@@ -1,4 +1,4 @@
-import { VerificationCard } from "@/components/dashboard/VerificationCard";
+import { VerificationCard } from "@/components/dashboard/borrower/VerificationCard";
 import { CircleAlert } from "lucide-react";
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { WalletCard } from "@/components/dashboard/WalletCard";
@@ -13,11 +13,11 @@ import {
 import { getDb } from "@/lib/db/client";
 import { getBorrowerLoans, getLedgerByRef, getProfile } from "@/lib/db/queries";
 import { buildStellarTxVerificationUrl, extractPossibleTxHash, isLikelyTxHash } from "@/lib/stellar/explorer";
-import { BorrowerRepayWidget } from "@/components/dashboard/BorrowerRepayWidget";
+import { BorrowerRepayWidget } from "@/components/dashboard/borrower/BorrowerRepayWidget";
 import { WithdrawToFiatButton } from "@/components/dashboard/WithdrawToFiatButton";
 import { borrowerNavLinks } from "@/lib/dashboard/borrower-links";
 import { getFundingProgress } from "@/lib/loans/funding";
-import { HealthFactorGauge } from "@/components/dashboard/HealthFactorGauge";
+import { HealthFactorGauge } from "@/components/dashboard/borrower/HealthFactorGauge";
 import {
   ASSUMED_COLLATERAL_RATIO,
   STROOPS_PER_XLM,

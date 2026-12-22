@@ -1,6 +1,6 @@
 "use client";
 
-import { TransactionList } from "@/components/dashboard/TransactionList";
+import { TransactionList } from "@/components/dashboard/borrower/TransactionList";
 
 interface ClientTransaction {
   id: string;

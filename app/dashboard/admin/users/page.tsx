@@ -1,6 +1,6 @@
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { WalletCard } from "@/components/dashboard/WalletCard";
-import { AdminUsersTable } from "@/components/dashboard/AdminUsersTable";
+import { AdminUsersTable } from "@/components/dashboard/admin/AdminUsersTable";
 import { adminNavLinks } from "@/lib/dashboard/admin-links";
 import { requireTradeVaultAdmin } from "@/lib/auth/session";
 import {

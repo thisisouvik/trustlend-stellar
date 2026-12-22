@@ -1,7 +1,7 @@
 import { WorkspaceFrame } from "@/components/dashboard/WorkspaceFrame";
 import { ProfileSettingsForm } from "@/components/dashboard/ProfileSettingsForm";
 import { KycVerificationWidget } from "@/components/dashboard/KycVerificationWidget";
-import { BorrowerReputationCard } from "@/components/dashboard/BorrowerReputationCard";
+import { BorrowerReputationCard } from "@/components/dashboard/borrower/BorrowerReputationCard";
 import { requireAuthenticatedUser } from "@/lib/auth/session";
 import {
   getBorrowerDashboardMetrics,

@@ -4,8 +4,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Keep Dependabot security alerts & security updates active while preventing
+    # unsolicited weekly version-bump PRs.
+    open-pull-requests-limit: 0
 
   - package-ecosystem: "cargo"
     directory: "/contracts"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 0

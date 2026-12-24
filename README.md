@@ -20,6 +20,7 @@
 
 <p align="center">
   <a href="https://trustlendborrow.vercel.app/"><strong>Live demo</strong></a> ·
+  <a href="https://youtu.be/2QJWSeHp-AU"><strong>Promo video</strong></a> ·
   <a href="https://youtu.be/V-SQxunQLow">Extended walkthrough</a> ·
   <a href="docs/getting-started.md">Getting started</a> ·
   <a href="docs/roadmap.md">Roadmap</a> ·
@@ -36,7 +37,7 @@
 
 TrustLend is an open-source lending app on **Stellar Testnet**. Borrowers can see how repayment history contributes to their trust score and available credit. Lenders can review individual requests or explore a lending pool.
 
-[**Watch the 60-second product tour**](docs/media/trustlend.mp4) · [Video transcript](docs/media/trustlend.md) · [How the film was made](film/NOTE.md)
+[**Watch the product promotional video**](https://youtu.be/2QJWSeHp-AU) · [**60-second product tour**](docs/media/trustlend.mp4) · [Extended walkthrough](https://youtu.be/V-SQxunQLow) · [Video transcript](docs/media/trustlend.md) · [How the film was made](film/NOTE.md)
 
 The tour follows Maya’s request for **500 XLM over 60 days**. The screens use fictional accounts and illustrative balances. Use test assets to explore the demo. Projected returns are estimates, and loan eligibility and collateral requirements depend on the product and its configuration.
 

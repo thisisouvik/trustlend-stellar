@@ -1,13 +1,24 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 interface ErrorFallbackProps {
-  error?: Error | null;
+  error?: (Error & { digest?: string }) | null;
   reset?: () => void;
   title?: string;
   description?: string;
+}
+
+function formatUserErrorMessage(error: Error & { digest?: string }): string {
+  const raw = error.message ?? "";
+  if (/minified react error #441|server components render/i.test(raw)) {
+    return error.digest
+      ? `A temporary server error prevented this page from loading. Reference: ${error.digest}`
+      : "A temporary server error prevented this page from loading. Please try again.";
+  }
+  return error.digest ? `${raw} (Reference: ${error.digest})` : raw;
 }
 
 export function ErrorFallback({
@@ -16,6 +27,11 @@ export function ErrorFallback({
   title = "Something went wrong",
   description = "An unexpected error occurred while rendering this page. Please try again.",
 }: ErrorFallbackProps) {
+  useEffect(() => {
+    if (!error) return;
+    console.error("[dashboard] boundary error", error.digest ?? "no-digest", error.message);
+  }, [error]);
+
   return (
     <main className="role-dashboard-shell">
       <section className="role-dashboard-card role-dashboard-card--wide">
@@ -44,7 +60,7 @@ export function ErrorFallback({
               style={{
                 margin: 0,
                 fontSize: "clamp(1.5rem, 3vw, 2rem)",
-                color: "#24285a",
+                color: "var(--fg)",
                 fontWeight: 800,
                 letterSpacing: "-0.02em",
               }}
@@ -56,7 +72,7 @@ export function ErrorFallback({
               style={{
                 margin: "0.75rem auto 0",
                 maxWidth: 420,
-                color: "#5f6888",
+                color: "var(--fg-muted)",
                 fontSize: "0.9rem",
                 lineHeight: 1.6,
               }}
@@ -73,7 +89,7 @@ export function ErrorFallback({
                   borderRadius: "0.75rem",
                   background: "color-mix(in srgb, var(--danger) 8%, transparent)",
                   border: "1px solid color-mix(in srgb, var(--danger) 20%, transparent)",
-                  color: "#cc3344",
+                  color: "var(--danger)",
                   fontSize: "0.78rem",
                   fontFamily: "monospace",
                   textAlign: "left",
@@ -81,7 +97,7 @@ export function ErrorFallback({
                   maxHeight: 120,
                 }}
               >
-                {error.message}
+                {formatUserErrorMessage(error)}
               </p>
             )}
 

@@ -26,6 +26,9 @@ import type {
 const iso = (d: Date | string | null | undefined): string | null =>
   d ? (d instanceof Date ? d.toISOString() : String(d)) : null;
 
+const isoRequired = (d: Date | string | null | undefined): string =>
+  iso(d) ?? new Date(0).toISOString();
+
 export function profileToRow(p: Profile) {
   return {
     id: p.id,
@@ -46,8 +49,8 @@ export function profileToRow(p: Profile) {
     kyc_provider_status: p.kycProviderStatus,
     regulated_pool_access: p.regulatedPoolAccess,
     referral_code: p.referralCode,
-    created_at: p.createdAt.toISOString(),
-    updated_at: p.updatedAt.toISOString(),
+    created_at: isoRequired(p.createdAt),
+    updated_at: isoRequired(p.updatedAt),
   };
 }
 export type ProfileRow = ReturnType<typeof profileToRow>;
@@ -66,15 +69,15 @@ export function loanToRow(l: Loan) {
     last_rate_switch_at: iso(l.lastRateSwitchAt),
     funded_amount: l.fundedAmount,
     repaid_amount: l.repaidAmount,
-    requested_at: l.requestedAt.toISOString(),
+    requested_at: isoRequired(l.requestedAt),
     approved_at: iso(l.approvedAt),
     funded_at: iso(l.fundedAt),
     due_at: iso(l.dueAt),
     closed_at: iso(l.closedAt),
     defaulted_at: iso(l.defaultedAt),
     metadata: (l.metadata ?? {}) as Record<string, unknown>,
-    created_at: l.createdAt.toISOString(),
-    updated_at: l.updatedAt.toISOString(),
+    created_at: isoRequired(l.createdAt),
+    updated_at: isoRequired(l.updatedAt),
   };
 }
 export type LoanRow = ReturnType<typeof loanToRow>;
@@ -85,10 +88,10 @@ export function repaymentToRow(r: LoanRepayment) {
     loan_id: r.loanId,
     payer_id: r.payerId,
     amount: r.amount,
-    paid_at: r.paidAt.toISOString(),
+    paid_at: isoRequired(r.paidAt),
     tx_ref: r.txRef,
     metadata: (r.metadata ?? {}) as Record<string, unknown>,
-    created_at: r.createdAt.toISOString(),
+    created_at: isoRequired(r.createdAt),
   };
 }
 export type RepaymentRow = ReturnType<typeof repaymentToRow>;
@@ -101,9 +104,9 @@ export function fundingToRow(f: LoanFunding) {
     amount: f.amount,
     tx_hash: f.txHash,
     lender_address: f.lenderAddress,
-    funded_at: f.fundedAt.toISOString(),
+    funded_at: isoRequired(f.fundedAt),
     metadata: (f.metadata ?? {}) as Record<string, unknown>,
-    created_at: f.createdAt.toISOString(),
+    created_at: isoRequired(f.createdAt),
   };
 }
 export type FundingRow = ReturnType<typeof fundingToRow>;
@@ -119,8 +122,8 @@ export function ledgerToRow(t: LedgerTransaction) {
     ref_type: t.refType,
     ref_id: t.refId,
     metadata: (t.metadata ?? {}) as Record<string, unknown>,
-    created_at: t.createdAt.toISOString(),
-    updated_at: t.updatedAt.toISOString(),
+    created_at: isoRequired(t.createdAt),
+    updated_at: isoRequired(t.updatedAt),
   };
 }
 export type LedgerRow = ReturnType<typeof ledgerToRow>;
@@ -138,8 +141,8 @@ export function poolToRow(p: LendingPool) {
     total_borrowed: p.totalBorrowed,
     borrow_cap: p.borrowCap,
     created_by: p.createdBy,
-    created_at: p.createdAt.toISOString(),
-    updated_at: p.updatedAt.toISOString(),
+    created_at: isoRequired(p.createdAt),
+    updated_at: isoRequired(p.updatedAt),
   };
 }
 export type PoolRow = ReturnType<typeof poolToRow>;
@@ -153,10 +156,10 @@ export function positionToRow(p: PoolPosition) {
     principal_amount: p.principalAmount,
     earned_interest: p.earnedInterest,
     withdrawn_amount: p.withdrawnAmount,
-    opened_at: p.openedAt.toISOString(),
+    opened_at: isoRequired(p.openedAt),
     closed_at: iso(p.closedAt),
-    created_at: p.createdAt.toISOString(),
-    updated_at: p.updatedAt.toISOString(),
+    created_at: isoRequired(p.createdAt),
+    updated_at: isoRequired(p.updatedAt),
   };
 }
 export type PositionRow = ReturnType<typeof positionToRow>;
@@ -171,7 +174,7 @@ export function reputationEventToRow(e: ReputationEvent) {
     points_delta: e.pointsDelta,
     reason: e.reason,
     metadata: (e.metadata ?? {}) as Record<string, unknown>,
-    created_at: e.createdAt.toISOString(),
+    created_at: isoRequired(e.createdAt),
   };
 }
 export type ReputationEventRow = ReturnType<typeof reputationEventToRow>;
@@ -186,8 +189,8 @@ export function snapshotToRow(s: ReputationSnapshot) {
     external_score: s.externalScore,
     reputation_level: s.reputationLevel,
     score_breakdown: (s.scoreBreakdown ?? {}) as Record<string, unknown>,
-    calculated_at: s.calculatedAt.toISOString(),
-    updated_at: s.updatedAt.toISOString(),
+    calculated_at: isoRequired(s.calculatedAt),
+    updated_at: isoRequired(s.updatedAt),
   };
 }
 export type SnapshotRow = ReturnType<typeof snapshotToRow>;
@@ -197,7 +200,7 @@ export function cronExecutionLogToRow(c: CronExecutionLog) {
     id: c.id,
     job_name: c.jobName,
     status: c.status,
-    started_at: c.startedAt.toISOString(),
+    started_at: isoRequired(c.startedAt),
     completed_at: iso(c.completedAt),
     duration_ms: c.durationMs,
     processed_count: c.processedCount,
@@ -207,7 +210,7 @@ export function cronExecutionLogToRow(c: CronExecutionLog) {
     abort_reason: c.abortReason,
     error: c.error,
     metadata: (c.metadata ?? {}) as Record<string, unknown>,
-    created_at: c.createdAt.toISOString(),
+    created_at: isoRequired(c.createdAt),
   };
 }
 export type CronExecutionLogRow = ReturnType<typeof cronExecutionLogToRow>;
@@ -221,7 +224,7 @@ export function cronAlertToRow(a: CronAlert) {
     message: a.message,
     details: (a.details ?? {}) as Record<string, unknown>,
     resolved: a.resolved,
-    created_at: a.createdAt.toISOString(),
+    created_at: isoRequired(a.createdAt),
   };
 }
 export type CronAlertRow = ReturnType<typeof cronAlertToRow>;

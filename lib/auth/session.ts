@@ -79,6 +79,38 @@ async function devBypassUser(): Promise<SessionUser | null> {
   };
 }
 
+function toIsoString(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function isTransientDbError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = `${error.name} ${error.message}`.toLowerCase();
+  return /fetch|timeout|timed out|econnreset|econnrefused|etimedout|enotfound|socket|connection|network|502|503|504/.test(
+    msg,
+  );
+}
+
+async function queryWithRetry<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!isTransientDbError(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return await run();
+  }
+}
+
+function logSessionDbError(context: string, error: unknown): void {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = cause && typeof cause === "object" && "code" in cause ? cause.code : null;
+  console.error(
+    "[auth]",
+    context,
+    typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : "db_unavailable",
+  );
+}
+
 /** Resolve the current user from the session cookie, or null. */
 export async function getSessionUser(): Promise<SessionUser | null> {
   const bypass = await devBypassUser();
@@ -91,20 +123,39 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const db = getDb();
   if (!db) return null;
 
-  const [row] = await db
-    .select({
-      id: users.id,
-      walletAddress: users.walletAddress,
-      role: users.role,
-      email: users.email,
-      createdAt: users.createdAt,
-      lastSignInAt: users.lastSignInAt,
-      fullName: profiles.fullName,
-    })
-    .from(users)
-    .leftJoin(profiles, eq(profiles.id, users.id))
-    .where(eq(users.id, claims.sub))
-    .limit(1);
+  let row:
+    | {
+        id: string;
+        walletAddress: string;
+        role: string;
+        email: string | null;
+        createdAt: Date | string;
+        lastSignInAt: Date | string | null;
+        fullName: string | null;
+      }
+    | undefined;
+
+  try {
+    [row] = await queryWithRetry(() =>
+      db
+        .select({
+          id: users.id,
+          walletAddress: users.walletAddress,
+          role: users.role,
+          email: users.email,
+          createdAt: users.createdAt,
+          lastSignInAt: users.lastSignInAt,
+          fullName: profiles.fullName,
+        })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.id, users.id))
+        .where(eq(users.id, claims.sub))
+        .limit(1),
+    );
+  } catch (error) {
+    logSessionDbError("getSessionUser unavailable", error);
+    return null;
+  }
 
   if (!row) return null;
 
@@ -114,8 +165,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     role: normalizeUserRole(row.role),
     fullName: row.fullName ?? "",
     email: row.email ?? null,
-    createdAt: row.createdAt.toISOString(),
-    lastSignInAt: row.lastSignInAt ? row.lastSignInAt.toISOString() : null,
+    createdAt: toIsoString(row.createdAt),
+    lastSignInAt: row.lastSignInAt ? toIsoString(row.lastSignInAt) : null,
   };
 }
 
@@ -174,9 +225,16 @@ export async function requireTradeVaultAdmin(): Promise<{ user: SessionUser; rol
   const { user, role } = await requireAuthenticatedUser();
 
   const db = getDb();
-  const [profile] = db
-    ? await db.select({ role: profiles.role }).from(profiles).where(eq(profiles.id, user.id)).limit(1)
-    : [];
+  let profile: { role: string } | undefined;
+  if (db) {
+    try {
+      [profile] = await queryWithRetry(() =>
+        db.select({ role: profiles.role }).from(profiles).where(eq(profiles.id, user.id)).limit(1),
+      );
+    } catch (error) {
+      logSessionDbError("requireTradeVaultAdmin unavailable", error);
+    }
+  }
 
   const dbAdmin = profile?.role === "admin";
   if (!isTradeVaultAdminUser(user) || !dbAdmin) {
